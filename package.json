@@ -1,0 +1,36 @@
+{
+  "private": true,
+  "name": "boot-hill-daily",
+  "version": "0.1.0",
+  "description": "Boot Hill Daily: Dead Man's Cut — a 3-deal seeded five-card draw puzzle inside a Reddit post, ported from Cowboys vs. Wizards.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2022 --format=esm --outdir=public --platform=browser --minify src/client/splash.ts src/client/play.ts",
+    "build:server": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2023 --format=cjs --outfile=dist/server/index.cjs --platform=node --minify src/server/index.ts",
+    "clean": "rm -rf dist/ public/*.js public/*.js.map",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test 'src/**/*.test.ts'",
+    "test": "npm run typecheck && npm run test:unit && npm run build",
+    "local": "npm run build && node --experimental-strip-types --no-warnings=ExperimentalWarning tools/local-server.ts",
+    "playtest": "devvit playtest",
+    "upload": "npm test && devvit upload",
+    "watch": "sh -c 'trap \"kill 0\" exit; esbuild --bundle --target=es2022 --format=esm --outdir=public --platform=browser --watch=forever src/client/splash.ts src/client/play.ts & esbuild --bundle --target=es2023 --format=cjs --outfile=dist/server/index.cjs --platform=node --watch=forever src/server/index.ts & wait' --"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@devvit/analytics": "0.15.6",
+    "@devvit/web": "0.15.6",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.0",
+    "devvit": "0.15.6",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}
