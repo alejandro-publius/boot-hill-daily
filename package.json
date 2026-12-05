@@ -14,6 +14,7 @@
     "test:unit": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test 'src/**/*.test.ts'",
     "test": "npm run typecheck && npm run test:unit && npm run build",
     "local": "npm run build && node --experimental-strip-types --no-warnings=ExperimentalWarning tools/local-server.ts",
+    "calendar": "node --experimental-strip-types --no-warnings=ExperimentalWarning tools/calendar-audit.ts",
     "playtest": "devvit playtest",
     "upload": "npm test && devvit upload",
     "watch": "sh -c 'trap \"kill 0\" exit; esbuild --bundle --target=es2022 --format=esm --outdir=public --platform=browser --watch=forever src/client/splash.ts src/client/play.ts & esbuild --bundle --target=es2023 --format=cjs --outfile=dist/server/index.cjs --platform=node --watch=forever src/server/index.ts & wait' --"
