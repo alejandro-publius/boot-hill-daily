@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Boot Hill Daily — Play</title>
+  <title>Boot Hill Daily — Saloon Table</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
-<body>
-  <div id="app">Dealing Today's Shootout...</div>
+<body class="play-body">
+  <div id="app" class="saloon-shell" aria-live="polite">Dealing Today's Shootout...</div>
+  <div id="local-toast" class="local-toast" role="status" aria-live="polite"></div>
   <script type="module" src="./play.js"></script>
 </body>
 </html>
