@@ -67,10 +67,16 @@ export function subscribeLiveChannel(
 ): void {
   if (!inReddit) return;
   const cleanChannel = channelName.replace(/[^a-zA-Z0-9_-]/g, '_');
-  connectRealtime({
-    channel: cleanChannel,
-    onMessage: (data) => onMessage(data),
-  }).catch(() => undefined);
+  try {
+    void Promise.resolve(
+      connectRealtime({
+        channel: cleanChannel,
+        onMessage: (data: unknown) => onMessage(data),
+      }),
+    ).catch(() => undefined);
+  } catch {
+    // ignore realtime connection errors outside live post context
+  }
 }
 
 export function apiUrl(path: string): string {

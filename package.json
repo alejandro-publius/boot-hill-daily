@@ -10,7 +10,7 @@
     "build:client": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2022 --format=esm --outdir=public --platform=browser --minify src/client/splash.ts src/client/play.ts",
     "build:server": "esbuild --bundle --log-level=warning --sourcemap=linked --target=es2023 --format=cjs --outfile=dist/server/index.cjs --platform=node --minify src/server/index.ts",
     "clean": "rm -rf dist/ public/*.js public/*.js.map",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test:unit": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test 'src/**/*.test.ts'",
     "test": "npm run typecheck && npm run test:unit && npm run build",
     "local": "npm run build && node --experimental-strip-types --no-warnings=ExperimentalWarning tools/local-server.ts",
