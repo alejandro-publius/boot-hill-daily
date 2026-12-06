@@ -1,5 +1,6 @@
-import { buildDailyShootout, todayUtcString } from '../shared/daily.ts';
+import { buildDailyShootout, solveDeal, todayUtcString } from '../shared/daily.ts';
 import type { CommunitySummary, DailyStateResponse, UserSessionState } from '../shared/protocol.ts';
+import { renderFaceCardHtml } from './cards.ts';
 import { journeys } from './journeys.ts';
 import { apiUrl, openExpandedGame, subscribeLiveChannel } from './platform.ts';
 
@@ -66,10 +67,41 @@ function render(): void {
         </div>`
       : '';
 
+  const shootout = buildDailyShootout(dateUtc);
+  const r1 = shootout.rounds[0];
+  const r1Sol = solveDeal(r1.seed, r1.tellCount);
+  const firstTellIdx = r1Sol.tellIndices[0] ?? 0;
+  const tellCard = r1Sol.foeInitial[firstTellIdx]!;
+  const previewRailCards = r1Sol.railCards.slice(0, 4);
+
+  const railPreviewHtml = `
+    <div class="splash-rail-preview" aria-label="Today's Deal 1 Saloon Rail Preview">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800;letter-spacing:0.04em;color:var(--brass-bright);">
+        <span>DEAL 1 · SUNDOWN RAIL</span>
+        <span style="color:var(--text-muted)">Foe draws ${r1Sol.foeTossCount} · ${r1.winMaskCount}/32 cuts win</span>
+      </div>
+      <div class="splash-rail-cards">
+        <div class="rail-slot owner-foe">
+          <span class="rail-owner-tag">🧙 TELL</span>
+          ${renderFaceCardHtml(tellCard, { compact: true })}
+        </div>
+        ${previewRailCards
+          .map(
+            (card, i) => `
+          <div class="rail-slot owner-you">
+            <span class="rail-owner-tag">RAIL #${i + 1}</span>
+            ${renderFaceCardHtml(card, { compact: true })}
+          </div>`,
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+
   const tomb = community.latestTombstones[0];
   const tombHtml = tomb
-    ? `<div class="tombstone-ticker">🪦 Latest on Boot Hill — u/${escapeHtml(tomb.username)}: "${escapeHtml(tomb.epitaphText)}"</div>`
-    : `<div class="tombstone-ticker">⚡ Zero luck: every toss shifts which rail cards the Wizard draws next.</div>`;
+    ? `<div class="tombstone-ticker">🪦 Boot Hill — u/${escapeHtml(tomb.username)}: "${escapeHtml(tomb.epitaphText)}"</div>`
+    : `<div class="tombstone-ticker">⚡ Zero luck — your toss shifts the Wizard's draw.</div>`;
 
   const ctaLabel =
     user?.alreadyCompleted && user.savedRun
@@ -79,12 +111,14 @@ function render(): void {
   root.innerHTML = `
     <div class="splash-top">
       <span class="splash-kicker">#${ed} · ${escapeHtml(difficultyLabel)}</span>
-      <span class="splash-kicker">${community.totalPlayers} ${community.totalPlayers === 1 ? 'Outlaw' : 'Outlaws'} Today</span>
+      <span class="splash-kicker">${community.totalPlayers} ${community.totalPlayers === 1 ? 'Outlaw' : 'Outlaws'}</span>
     </div>
 
     <div class="splash-center">
       <h1 class="splash-title">BOOT HILL DAILY</h1>
       <p class="splash-sub">Three seeded hands. One visible draw rail. Cut the Wizard off his outs before High Noon.</p>
+
+      ${railPreviewHtml}
 
       <div class="wanted-strip">
         ${bossAvatar}

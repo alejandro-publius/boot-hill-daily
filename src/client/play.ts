@@ -22,7 +22,7 @@ import {
   type UserSessionState,
 } from '../shared/protocol.ts';
 import { sound } from './audio.ts';
-import { renderBackCardHtml, renderFaceCardHtml } from './cards.ts';
+import { renderBackCardHtml, renderFaceCardHtml, scoringCardIndices } from './cards.ts';
 import { journeys } from './journeys.ts';
 import { apiUrl, promptRedditLogin, subscribeLiveChannel, toast } from './platform.ts';
 
@@ -153,7 +153,7 @@ function renderTopBar(): string {
       } else if (state.phase !== 'summary' && idx === state.roundIndex) {
         cls += ' active';
       }
-      return `<span class="${cls}">R${r.round} ${r.title}</span>`;
+      return `<span class="${cls}">R${r.round}<span class="pip-name"> ${r.title}</span></span>`;
     })
     .join('');
 
@@ -195,6 +195,10 @@ function renderActiveRound(): string {
       : `<span class="avatar-dot">${isBoss ? '⭐' : '🧙'}</span>`;
 
   const tellSet = new Set(sol.tellIndices);
+  const foeGlowSet =
+    revealed && latestResult && latestResult.winner !== 'cowboy'
+      ? scoringCardIndices(latestResult.foeFinal)
+      : new Set<number>();
   const foeCardsHtml = [0, 1, 2, 3, 4]
     .map((idx) => {
       if (revealed && latestResult) {
@@ -203,18 +207,19 @@ function renderActiveRound(): string {
         return `<div class="foe-card-wrap">${renderFaceCardHtml(finalCard, {
           badge: wasReplaced ? 'DREW' : undefined,
           badgeTone: 'foe',
-        }).replace('playing-card', 'playing-card foe-size')}</div>`;
+          foeSize: true,
+          comboGlow: foeGlowSet.has(idx),
+          animateIn: wasReplaced,
+        })}</div>`;
       }
       if (tellSet.has(idx)) {
         return `<div class="foe-card-wrap">${renderFaceCardHtml(sol.foeInitial[idx]!, {
           badge: 'TELL',
           badgeTone: 'tell',
-        }).replace('playing-card', 'playing-card foe-size')}</div>`;
+          foeSize: true,
+        })}</div>`;
       }
-      return `<div class="foe-card-wrap">${renderBackCardHtml().replace(
-        'playing-card',
-        'playing-card foe-size',
-      )}</div>`;
+      return `<div class="foe-card-wrap">${renderBackCardHtml({ foeSize: true })}</div>`;
     })
     .join('');
 
@@ -222,14 +227,16 @@ function renderActiveRound(): string {
   const railSlots = previewRail(sol.railCards, youTossCount, sol.foeTossCount);
   const railHtml = railSlots
     .map((slot) => {
-      const badge =
-        slot.owner === 'you' ? '🤠 YOU' : slot.owner === 'foe' ? '🧙 FOE' : undefined;
-      const tone = slot.owner === 'you' ? 'you' : 'foe';
-      return `<div class="rail-slot owner-${slot.owner}">${renderFaceCardHtml(slot.card, {
-        badge,
-        badgeTone: tone,
-        compact: true,
-      })}</div>`;
+      const ownerTag =
+        slot.owner === 'you'
+          ? '🤠 YOU'
+          : slot.owner === 'foe'
+            ? '🧙 FOE'
+            : `#${slot.index + 1}`;
+      return `<div class="rail-slot owner-${slot.owner}">
+        <span class="rail-owner-tag">${ownerTag}</span>
+        ${renderFaceCardHtml(slot.card, { compact: true })}
+      </div>`;
     })
     .join('');
 
@@ -238,6 +245,10 @@ function renderActiveRound(): string {
   const currentYouLabel = revealed && latestResult
     ? latestResult.youLabel
     : evaluateHand(sol.youInitial).label;
+  const youGlowSet =
+    revealed && latestResult && latestResult.winner !== 'wizard'
+      ? scoringCardIndices(latestResult.youFinal)
+      : new Set<number>();
 
   const youHandHtml = youCardsToRender
     .map((card, idx) => {
@@ -246,6 +257,8 @@ function renderActiveRound(): string {
         return `<div class="card-btn">${renderFaceCardHtml(card, {
           badge: wasDrawn ? 'NEW' : undefined,
           badgeTone: 'new',
+          comboGlow: youGlowSet.has(idx),
+          animateIn: wasDrawn,
         })}</div>`;
       }
       const isMarked = markedSet.has(idx);
@@ -327,7 +340,7 @@ function renderActiveRound(): string {
       <div class="rail-grid">${railHtml}</div>
     </section>
 
-    <section class="zone-box" aria-label="Your hand">
+    <section class="zone-box player-zone" aria-label="Your hand">
       <div class="zone-header">
         <strong>Your Hand: ${escapeHtml(currentYouLabel)}</strong>
         <span style="font-size:11px;color:var(--text-muted)">Par ${spec.parScore} · ${spec.winMaskCount}/32 cuts win</span>
@@ -396,13 +409,22 @@ function renderSummaryCard(): string {
     `;
 
   return `
+    <div class="standoff-banner" role="img" aria-label="High Noon Showdown">
+      <span style="font-size:11px;font-weight:900;letter-spacing:0.05em;color:var(--brass-bright);text-transform:uppercase;">
+        #${String(state.shootout.editionNumber).padStart(3, '0')} · ${escapeHtml(state.shootout.difficultyLabel)}
+      </span>
+      <span style="font-size:11px;font-weight:800;color:#f6ead4;">
+        ${wins}/3 Deals · ${goldenCuts}/3 ★ Par Cuts
+      </span>
+    </div>
+
     <section class="result-card" aria-label="Daily Shootout Result">
       <div class="result-hero">
         <div style="font-size:11px;font-weight:800;color:var(--text-muted);letter-spacing:0.06em;">
           BOOT HILL DAILY #${String(state.shootout.editionNumber).padStart(3, '0')} ${state.practiceMode ? '(PRACTICE REPLAY)' : ''}
         </div>
         <div class="rank-tier">${tier}</div>
-        <div style="font-size:12px;color:var(--text-muted);">${wins}/3 Deals Won · ${goldenCuts} Golden Cut${goldenCuts === 1 ? '' : 's'}</div>
+        <div style="font-size:12px;color:var(--text-muted);">${wins}/3 Deals Won · ${goldenCuts} Golden Par Cut${goldenCuts === 1 ? '' : 's'}</div>
       </div>
 
       <div class="stat-grid">
@@ -416,7 +438,7 @@ function renderSummaryCard(): string {
         </div>
         <div class="stat-cell">
           <div class="stat-val">${beatBossPct}%</div>
-          <div class="stat-lbl">Beat Boss</div>
+          <div class="stat-lbl">Players Beat Boss</div>
         </div>
         <div class="stat-cell">
           <div class="stat-val">🔥 ${Math.max(state.user.streak, wins >= 2 ? 1 : 0)}</div>
@@ -474,6 +496,7 @@ function renderHelpModal(): string {
 
 function render(): void {
   document.body.classList.toggle('crt-mode', state.crtMode);
+  rootEl.classList.toggle('summary-layout', state.phase === 'summary');
   const bodyHtml = state.phase === 'summary' ? renderSummaryCard() : renderActiveRound();
   rootEl.innerHTML = `${renderTopBar()}${bodyHtml}${renderHelpModal()}`;
 }

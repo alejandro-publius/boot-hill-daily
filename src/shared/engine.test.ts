@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  bestEvaluationByTossCount,
   buildDailyShootout,
   evaluateRoundPlay,
   formatShareReceipt,
@@ -149,6 +150,17 @@ test('buildDailyShootout calibrates 30 consecutive UTC days so Midnight & High N
       assert.equal(goldenPlay.winner, 'cowboy');
       assert.equal(goldenPlay.isGoldenCut, true);
       assert.equal(goldenPlay.score, r.parScore);
+      // Cut story should never claim foe was "held to X" when blind foe also had X
+      const sameLabelTrap = /fed the foe ([^;]+); your \d+-card cut held them to \1\./;
+      assert.equal(sameLabelTrap.test(goldenPlay.cutStory), false);
+
+      const byToss = bestEvaluationByTossCount(sol);
+      assert.equal(byToss.length, 6);
+      assert.deepEqual(
+        byToss.map((e) => e.indices.length),
+        [0, 1, 2, 3, 4, 5],
+      );
+      assert.equal(Math.max(...byToss.map((e) => e.score)), sol.parScore);
     }
 
     const samplePlays = shootout.rounds.map((r) => {
