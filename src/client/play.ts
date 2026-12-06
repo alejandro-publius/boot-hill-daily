@@ -1,4 +1,5 @@
 import {
+  bestEvaluationByTossCount,
   buildDailyShootout,
   evaluateRoundPlay,
   formatShareReceipt,
@@ -12,7 +13,7 @@ import {
   type RoundPlayResult,
 } from '../shared/daily.ts';
 import { pickShowdownTaunt } from '../shared/taunts.ts';
-import { evaluateHand } from '../shared/engine.ts';
+import { cardName, evaluateHand } from '../shared/engine.ts';
 import {
   EPITAPH_PRESETS,
   type CommunitySummary,
@@ -22,7 +23,13 @@ import {
   type UserSessionState,
 } from '../shared/protocol.ts';
 import { sound } from './audio.ts';
-import { renderBackCardHtml, renderFaceCardHtml, scoringCardIndices } from './cards.ts';
+import {
+  displayRank,
+  renderBackCardHtml,
+  renderFaceCardHtml,
+  scoringCardIndices,
+  suitGlyph,
+} from './cards.ts';
 import { journeys } from './journeys.ts';
 import { apiUrl, promptRedditLogin, subscribeLiveChannel, toast } from './platform.ts';
 
@@ -43,6 +50,8 @@ interface AppState {
   crtMode: boolean;
   showHelp: boolean;
   busyAction: string | null;
+  whatIfMask: number | null;
+  hasTappedCard: boolean;
 }
 
 const DEFAULT_COMMUNITY = (dateUtc: string): CommunitySummary => ({
@@ -183,8 +192,8 @@ function renderActiveRound(): string {
   const boss = state.community.boss;
   const foeName = isBoss
     ? boss.isDefaultBoss
-      ? 'Wanted Boss: Outlaw Billy'
-      : `Wanted Boss: u/${escapeHtml(boss.username)}`
+      ? `Wanted Boss: Outlaw Billy (${boss.score} pts)`
+      : `Wanted Boss: u/${escapeHtml(boss.username)} (${boss.score} pts)`
     : spec.round === 1
       ? 'Saloon Wizard (Sundown)'
       : 'Saloon Archmage (Midnight)';
@@ -194,15 +203,30 @@ function renderActiveRound(): string {
       ? `<img class="avatar-dot" src="${escapeHtml(boss.snoovatarUrl)}" alt="">`
       : `<span class="avatar-dot">${isBoss ? '⭐' : '🧙'}</span>`;
 
+  const byToss = revealed ? bestEvaluationByTossCount(sol) : [];
+  const whatIfEval =
+    revealed && state.whatIfMask !== null ? (sol.evaluations[state.whatIfMask] ?? null) : null;
+
+  const shownWinner = whatIfEval ? whatIfEval.winner : latestResult?.winner ?? 'draw';
+  const shownFoeCards = whatIfEval ? whatIfEval.foeHand : latestResult?.foeFinal ?? sol.foeInitial;
+  const shownFoeLabel = whatIfEval ? whatIfEval.foeLabel : latestResult?.foeLabel ?? '';
+  const shownYouCards = whatIfEval ? whatIfEval.youHand : latestResult?.youFinal ?? sol.youInitial;
+  const shownYouLabel = whatIfEval
+    ? whatIfEval.youLabel
+    : revealed && latestResult
+      ? latestResult.youLabel
+      : evaluateHand(sol.youInitial).label;
+  const shownYouIndices = whatIfEval ? whatIfEval.indices : latestResult?.indices ?? [];
+
   const tellSet = new Set(sol.tellIndices);
   const foeGlowSet =
-    revealed && latestResult && latestResult.winner !== 'cowboy'
-      ? scoringCardIndices(latestResult.foeFinal)
+    revealed && latestResult && shownWinner !== 'cowboy'
+      ? scoringCardIndices(shownFoeCards)
       : new Set<number>();
   const foeCardsHtml = [0, 1, 2, 3, 4]
     .map((idx) => {
       if (revealed && latestResult) {
-        const finalCard = latestResult.foeFinal[idx]!;
+        const finalCard = shownFoeCards[idx]!;
         const wasReplaced = sol.foeInitial[idx] !== finalCard;
         return `<div class="foe-card-wrap">${renderFaceCardHtml(finalCard, {
           badge: wasReplaced ? 'DREW' : undefined,
@@ -223,7 +247,7 @@ function renderActiveRound(): string {
     })
     .join('');
 
-  const youTossCount = revealed && latestResult ? latestResult.indices.length : state.marked.length;
+  const youTossCount = revealed && latestResult ? shownYouIndices.length : state.marked.length;
   const railSlots = previewRail(sol.railCards, youTossCount, sol.foeTossCount);
   const railHtml = railSlots
     .map((slot) => {
@@ -241,19 +265,17 @@ function renderActiveRound(): string {
     .join('');
 
   const markedSet = new Set(state.marked);
-  const youCardsToRender = revealed && latestResult ? latestResult.youFinal : sol.youInitial;
-  const currentYouLabel = revealed && latestResult
-    ? latestResult.youLabel
-    : evaluateHand(sol.youInitial).label;
+  const youCardsToRender = revealed && latestResult ? shownYouCards : sol.youInitial;
+  const currentYouLabel = shownYouLabel;
   const youGlowSet =
-    revealed && latestResult && latestResult.winner !== 'wizard'
-      ? scoringCardIndices(latestResult.youFinal)
+    revealed && latestResult && shownWinner !== 'wizard'
+      ? scoringCardIndices(shownYouCards)
       : new Set<number>();
 
   const youHandHtml = youCardsToRender
     .map((card, idx) => {
       if (revealed && latestResult) {
-        const wasDrawn = latestResult.indices.includes(idx);
+        const wasDrawn = shownYouIndices.includes(idx);
         return `<div class="card-btn">${renderFaceCardHtml(card, {
           badge: wasDrawn ? 'NEW' : undefined,
           badgeTone: 'new',
@@ -268,6 +290,7 @@ function renderActiveRound(): string {
           class="card-btn ${isMarked ? 'marked' : ''}"
           data-card-index="${idx}"
           aria-pressed="${isMarked}"
+          aria-label="Card ${idx + 1}: ${cardName(card)}, ${isMarked ? 'marked to toss' : 'kept'}"
         >
           ${renderFaceCardHtml(card, {
             badge: isMarked ? 'TOSS' : undefined,
@@ -281,27 +304,73 @@ function renderActiveRound(): string {
   let bottomControlsHtml: string;
   if (revealed && latestResult) {
     const winCls =
-      latestResult.winner === 'cowboy'
-        ? 'is-win'
-        : latestResult.winner === 'wizard'
-          ? 'is-loss'
-          : '';
-    const verdictTitle = latestResult.isGoldenCut
-      ? `★ GOLDEN CUT! +${latestResult.score} pts`
-      : latestResult.winner === 'cowboy'
-        ? `YOU WIN ROUND ${spec.round}! +${latestResult.score} pts`
-        : latestResult.winner === 'draw'
-          ? `DEAD EVEN DRAW · +${latestResult.score} pts`
-          : `FOE TAKES IT (${latestResult.foeLabel}) · +${latestResult.score} pts`;
+      shownWinner === 'cowboy' ? 'is-win' : shownWinner === 'wizard' ? 'is-loss' : '';
+
+    let verdictTitle: string;
+    let verdictStoryHtml: string;
+    let tauntHtml = '';
+    if (whatIfEval) {
+      const tossedCardsText =
+        whatIfEval.indices.length === 0
+          ? 'Stand Pat'
+          : `Toss ${whatIfEval.indices
+              .map((i) => `${displayRank(sol.youInitial[i]!)}${suitGlyph(sol.youInitial[i]!)}`)
+              .join(' ')}`;
+      const outcomeWord =
+        whatIfEval.score === sol.parScore
+          ? '★ PAR WIN'
+          : whatIfEval.winner === 'cowboy'
+            ? 'WIN'
+            : whatIfEval.winner === 'draw'
+              ? 'DRAW'
+              : 'LOSS';
+      verdictTitle = `🔍 WHAT-IF (${tossedCardsText}) → ${outcomeWord} (${whatIfEval.score} pts)`;
+      verdictStoryHtml = `${escapeHtml(whatIfEval.youLabel)} vs ${escapeHtml(whatIfEval.foeLabel)} · <span style="color:var(--brass-bright)">Locked R${spec.round}: +${latestResult.score} pts</span>`;
+    } else {
+      verdictTitle = latestResult.isGoldenCut
+        ? `★ GOLDEN CUT! +${latestResult.score} pts`
+        : latestResult.winner === 'cowboy'
+          ? `YOU WIN ROUND ${spec.round}! +${latestResult.score} pts`
+          : latestResult.winner === 'draw'
+            ? `DEAD EVEN DRAW · +${latestResult.score} pts`
+            : `FOE TAKES IT (${latestResult.foeLabel}) · +${latestResult.score} pts`;
+      verdictStoryHtml = escapeHtml(latestResult.cutStory);
+      tauntHtml = `<div style="font-size:11px;margin-top:3px;font-style:italic;color:var(--brass);">${escapeHtml(pickShowdownTaunt(latestResult, isBoss))}</div>`;
+    }
+
+    const yoursLabel =
+      latestResult.indices.length === 0 ? 'Yours (Pat)' : `Yours (${latestResult.indices.length})`;
+    const whatIfPillsHtml = [
+      `<button type="button" class="whatif-pill ${state.whatIfMask === null ? 'active' : ''}" data-whatif-mask="-1" aria-pressed="${state.whatIfMask === null}">${yoursLabel}</button>`,
+      ...byToss.map((ev, count) => {
+        const isPar = ev.score === sol.parScore;
+        const isSelected = state.whatIfMask !== null && state.whatIfMask === ev.mask;
+        const cls = [
+          'whatif-pill',
+          isSelected ? 'active' : '',
+          isPar ? 'is-par' : '',
+          ev.winner === 'cowboy' ? 'is-win-pill' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const lbl = `${count === 0 ? 'Pat' : count}${isPar ? '★' : ''}`;
+        return `<button type="button" class="${cls}" data-whatif-mask="${ev.mask}" aria-pressed="${isSelected}" title="Preview best ${count}-card cut">${lbl}</button>`;
+      }),
+    ].join('');
+
     const nextLabel =
       state.roundIndex < 2
         ? `DEAL ${state.roundIndex + 2}: ${state.shootout.rounds[state.roundIndex + 1]!.title.toUpperCase()} →`
         : 'SEE DAILY SHOOTOUT SCORECARD →';
     bottomControlsHtml = `
-      <div class="verdict-banner ${winCls}">
+      <div class="verdict-banner ${winCls}" aria-live="polite">
         <div class="verdict-headline">${verdictTitle}</div>
-        <div class="verdict-story">${escapeHtml(latestResult.cutStory)}</div>
-        <div style="font-size:11px;margin-top:3px;font-style:italic;color:var(--brass);">${escapeHtml(pickShowdownTaunt(latestResult, isBoss))}</div>
+        <div class="verdict-story">${verdictStoryHtml}</div>
+        ${tauntHtml}
+        <div class="whatif-bar" role="group" aria-label="Test counterfactual discard counts">
+          <span class="whatif-lbl">What if:</span>
+          ${whatIfPillsHtml}
+        </div>
       </div>
       <button type="button" class="primary-btn" data-action="next-round">${nextLabel}</button>
     `;
@@ -310,21 +379,43 @@ function renderActiveRound(): string {
       state.marked.length === 0
         ? 'STAND PAT (TOSS 0) — REVEAL SHOWDOWN'
         : `TOSS ${state.marked.length} & DRAW ${state.marked.length} FROM RAIL`;
+    const m = state.marked.length;
+    const k = sol.foeTossCount;
+    let hintHtml: string;
+    if (m === 0) {
+      if (state.roundIndex === 0 && !state.hasTappedCard) {
+        hintHtml = `<p class="hint-line onboarding-cue">👆 Tap 0–5 cards above to see how your toss shifts the Wizard's draw!</p>`;
+      } else {
+        const foeRange = k > 1 ? `#1–#${k}` : '#1';
+        hintHtml = `<p class="hint-line">Standing pat (0 tossed): Foe draws rail ${foeRange}. Tap cards (1–5) to shift the shoe.</p>`;
+      }
+    } else {
+      const youRange = m > 1 ? `#1–#${m}` : '#1';
+      const foeRange = k > 1 ? `#${m + 1}–#${m + k}` : `#${m + 1}`;
+      hintHtml = `<p class="hint-line active-shift">Tossing ${m}: You take rail ${youRange} · Foe shifts to ${foeRange}!</p>`;
+    }
     bottomControlsHtml = `
-      <p class="hint-line">Tap 0–5 cards to toss (keys 1–5, D to draw). Tossing shifts which rail cards slide to the foe!</p>
+      ${hintHtml}
       <button type="button" class="primary-btn" data-action="submit-draw">${drawText}</button>
     `;
   }
+
+  const foePlanText =
+    revealed && latestResult
+      ? whatIfEval
+        ? `What-If: ${escapeHtml(shownFoeLabel)}`
+        : escapeHtml(shownFoeLabel)
+      : isBoss
+        ? `Boss tosses ${sol.foeTossCount} after you`
+        : `Draws ${sol.foeTossCount} after you`;
+
+  const handHeaderPrefix = whatIfEval ? 'What-If Hand' : 'Your Hand';
 
   return `
     <section class="zone-box" aria-label="Opponent hand">
       <div class="zone-header">
         <span class="foe-identity">${avatarHtml} <span>${foeName}</span></span>
-        <span class="foe-plan-tag">${
-          revealed && latestResult
-            ? escapeHtml(latestResult.foeLabel)
-            : `Draws ${sol.foeTossCount} after you`
-        }</span>
+        <span class="foe-plan-tag">${foePlanText}</span>
       </div>
       <div class="hand-row">${foeCardsHtml}</div>
     </section>
@@ -332,7 +423,7 @@ function renderActiveRound(): string {
     <section class="rail-box" aria-label="Saloon Draw Rail">
       <div class="rail-header">
         <span class="rail-title">SALOON SHOE — NEXT 8 CARDS IN ORDER</span>
-        <span class="rail-legend">
+        <span class="rail-legend" aria-live="polite">
           <span class="leg-you">🤠 You (${youTossCount})</span>
           <span class="leg-foe">🧙 Foe (${sol.foeTossCount})</span>
         </span>
@@ -342,7 +433,7 @@ function renderActiveRound(): string {
 
     <section class="zone-box player-zone" aria-label="Your hand">
       <div class="zone-header">
-        <strong>Your Hand: ${escapeHtml(currentYouLabel)}</strong>
+        <strong>${handHeaderPrefix}: ${escapeHtml(currentYouLabel)}</strong>
         <span style="font-size:11px;color:var(--text-muted)">Par ${spec.parScore} · ${spec.winMaskCount}/32 cuts win</span>
       </div>
       <div class="hand-row">${youHandHtml}</div>
@@ -539,6 +630,7 @@ function handleToggleCard(idx: number): void {
     journeyStarted = true;
     journeys.start();
   }
+  state.hasTappedCard = true;
   const set = new Set(state.marked);
   const selecting = !set.has(idx);
   if (selecting) set.add(idx);
@@ -558,6 +650,7 @@ function handleSubmitDraw(): void {
   const spec = currentSpec();
   const result = evaluateRoundPlay(spec, state.marked);
   state.completedRounds[state.roundIndex] = result;
+  state.whatIfMask = null;
   state.phase = 'round_reveal';
   journeys.roundComplete(spec.round);
 
@@ -571,6 +664,7 @@ function handleSubmitDraw(): void {
 
 function handleNextRound(): void {
   if (state.phase !== 'round_reveal') return;
+  state.whatIfMask = null;
   if (state.roundIndex < 2) {
     state.roundIndex = (state.roundIndex + 1) as 0 | 1 | 2;
     state.marked = [];
@@ -674,12 +768,25 @@ async function handlePlaceTombstone(epitaphId: string): Promise<void> {
 
 rootEl.addEventListener('click', (ev) => {
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    '[data-card-index],[data-action],[data-faction],[data-epitaph]',
+    '[data-card-index],[data-whatif-mask],[data-action],[data-faction],[data-epitaph]',
   );
   if (!target) return;
 
   if (target.dataset.cardIndex !== undefined) {
     handleToggleCard(Number(target.dataset.cardIndex));
+    return;
+  }
+  if (target.dataset.whatifMask !== undefined) {
+    const raw = Number(target.dataset.whatifMask);
+    const latest = state.completedRounds[state.roundIndex];
+    if (raw < 0 || (latest && raw === latest.mask)) {
+      state.whatIfMask = null;
+    } else {
+      state.whatIfMask = raw;
+    }
+    sound.cardTap(true);
+    journeys.interact('what_if_scrub');
+    render();
     return;
   }
   if (target.dataset.faction) {
@@ -747,6 +854,7 @@ rootEl.addEventListener('click', (ev) => {
       state.practiceMode = true;
       state.roundIndex = 0;
       state.marked = [];
+      state.whatIfMask = null;
       state.completedRounds = [];
       state.phase = 'playing';
       render();
@@ -760,8 +868,19 @@ window.addEventListener('keydown', (ev) => {
     render();
     return;
   }
-  if (ev.key >= '1' && ev.key <= '5') {
+  if (state.phase === 'playing' && ev.key >= '1' && ev.key <= '5') {
     handleToggleCard(Number(ev.key) - 1);
+  } else if (state.phase === 'round_reveal' && ev.key >= '0' && ev.key <= '5') {
+    const picked = bestEvaluationByTossCount(currentSolution())[Number(ev.key)];
+    const latest = state.completedRounds[state.roundIndex];
+    if (picked) {
+      state.whatIfMask = latest && picked.mask === latest.mask ? null : picked.mask;
+      sound.cardTap(true);
+      render();
+    }
+  } else if (state.phase === 'round_reveal' && (ev.key === 'u' || ev.key === 'U')) {
+    state.whatIfMask = null;
+    render();
   } else if (ev.key === 'd' || ev.key === 'D' || ev.key === 'Enter') {
     if (state.phase === 'playing') {
       ev.preventDefault();
@@ -804,6 +923,8 @@ async function boot(): Promise<void> {
     crtMode: false,
     showHelp: false,
     busyAction: null,
+    whatIfMask: null,
+    hasTappedCard: false,
   };
   render();
 
