@@ -118,6 +118,8 @@ export function renderFaceCardHtml(
     foeSize?: boolean;
     comboGlow?: boolean;
     animateIn?: boolean;
+    extraClass?: string;
+    delayMs?: number;
   } = {},
 ): string {
   const rank = displayRank(card);
@@ -129,15 +131,18 @@ export function renderFaceCardHtml(
     opts.foeSize ? 'foe-size' : '',
     opts.comboGlow ? 'combo-glow' : '',
     opts.animateIn ? 'anim-deal' : '',
+    opts.extraClass ?? '',
   ]
     .filter(Boolean)
     .join(' ');
 
+  const styleAttr =
+    opts.delayMs && opts.delayMs > 0 ? ` style="animation-delay:${opts.delayMs}ms"` : '';
   const badgeHtml = opts.badge
     ? `<span class="card-badge badge-${opts.badgeTone ?? 'tell'}">${opts.badge}</span>`
     : '';
   return `
-    <span class="${classes}" aria-label="${cardName(card)}">
+    <span class="${classes}"${styleAttr} aria-label="${cardName(card)}">
       ${badgeHtml}
       <span class="card-corner top"><span class="c-rank">${rank}</span><span class="c-suit">${suit}</span></span>
       ${centerArtworkHtml(card, Boolean(opts.compact))}
@@ -147,15 +152,16 @@ export function renderFaceCardHtml(
 }
 
 export function renderBackCardHtml(
-  opts: string | { label?: string; foeSize?: boolean } = {},
+  opts: string | { label?: string; foeSize?: boolean; extraClass?: string } = {},
 ): string {
   const normalized = typeof opts === 'string' ? { label: opts } : opts;
   const badge = normalized.label
     ? `<span class="card-badge badge-back">${normalized.label}</span>`
     : '';
   const sizeCls = normalized.foeSize ? 'foe-size' : '';
+  const extraCls = normalized.extraClass ?? '';
   return `
-    <span class="playing-card card-back ${sizeCls}" aria-label="Hidden card">
+    <span class="playing-card card-back ${sizeCls} ${extraCls}" aria-label="Hidden card">
       ${badge}
       <span class="card-back-medallion" aria-hidden="true">
         <svg viewBox="0 0 36 36" width="26" height="26">
