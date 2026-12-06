@@ -549,6 +549,16 @@ body.crt-mode::after {
   text-align: center;
 }
 
+.hint-line.onboarding-cue {
+  color: var(--brass-bright);
+  font-weight: 700;
+}
+
+.hint-line.active-shift {
+  color: #f6ead4;
+  font-weight: 700;
+}
+
 .primary-btn {
   width: 100%;
   padding: 10px 12px;
@@ -654,6 +664,10 @@ body.crt-mode::after {
 
 .whatif-pill.is-par {
   border-color: var(--win-green);
+}
+
+.whatif-pill.is-win-pill:not(.active) {
+  color: var(--win-green);
 }
 
 /* Final Result Card & Standoff Banner */
