@@ -11,6 +11,7 @@ import {
   type DealSolution,
   type RoundPlayResult,
 } from '../shared/daily.ts';
+import { pickShowdownTaunt } from '../shared/taunts.ts';
 import { evaluateHand } from '../shared/engine.ts';
 import {
   EPITAPH_PRESETS,
@@ -287,6 +288,7 @@ function renderActiveRound(): string {
       <div class="verdict-banner ${winCls}">
         <div class="verdict-headline">${verdictTitle}</div>
         <div class="verdict-story">${escapeHtml(latestResult.cutStory)}</div>
+        <div style="font-size:11px;margin-top:3px;font-style:italic;color:var(--brass);">${escapeHtml(pickShowdownTaunt(latestResult, isBoss))}</div>
       </div>
       <button type="button" class="primary-btn" data-action="next-round">${nextLabel}</button>
     `;
