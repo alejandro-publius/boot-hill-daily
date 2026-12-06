@@ -676,8 +676,8 @@ body.crt-mode::after {
   border-radius: 12px;
   border: 1px solid rgba(228, 174, 86, 0.45);
   background:
-    linear-gradient(180deg, rgba(16, 9, 6, 0.25), rgba(16, 9, 6, 0.88)),
-    url("./assets/showdown-standoff.webp") center 34% / cover no-repeat;
+    linear-gradient(180deg, rgba(16, 9, 6, 0.22), rgba(16, 9, 6, 0.88)),
+    url("./assets/showdown-standoff.webp") center 56% / cover no-repeat;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
