@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { buildDailyShootout, solveDeal, todayUtcString } from '../src/shared/daily.ts';
+import { createGauntletSeeds, solveVsDeal } from '../src/shared/duel.ts';
 import { createAppRouter } from '../src/server/router.ts';
 import { BootHillService, type RedditGateway } from '../src/server/service.ts';
 import { InMemoryStore } from '../src/server/store.ts';
@@ -88,6 +89,45 @@ async function seedDemoTown(): Promise<void> {
       subredditName: 'boot_hill_daily_dev',
     },
     { dateUtc: today, epitaphId: 'ace_left', roundLost: 3 },
+  );
+
+  // Also seed real simulated Redditor VS Gauntlets + a live Kill-Feed duel!
+  const docSeeds = createGauntletSeeds('redditor:doc_holliday');
+  await service.throwGauntlet(
+    {
+      userId: 't2_doc',
+      username: 'doc_holliday',
+      postId: 't3_demo',
+      subredditName: 'boot_hill_daily_dev',
+    },
+    {
+      faction: 'cowboy',
+      archetypeId: 'sheriff',
+      seeds: docSeeds,
+      challengerSeat: 'even',
+      masks: [5, 12, 3],
+      taunt: 'Think you can out-draw my Peacemaker on the shared rail?',
+    },
+  );
+
+  const merlinVsMasks: [number, number, number] = [
+    solveVsDeal('vs-gauntlet:starter:B1LY:r1', 'even', 0, 2).parMask,
+    solveVsDeal('vs-gauntlet:starter:B1LY:r2', 'even', 0, 1).parMask,
+    0,
+  ];
+  await service.submitVsDuel(
+    {
+      userId: 't2_merlin',
+      username: 'hex_weaver',
+      postId: 't3_demo',
+      subredditName: 'boot_hill_daily_dev',
+    },
+    {
+      code: 'B1LY',
+      faction: 'wizard',
+      archetypeId: 'rune_mage',
+      masks: merlinVsMasks,
+    },
   );
 }
 

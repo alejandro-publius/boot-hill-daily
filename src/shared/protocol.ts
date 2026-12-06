@@ -2,6 +2,7 @@
 
 import type { Faction } from './types.ts';
 import type { RoundId, RoundPlayResult, RoundSpec } from './daily.ts';
+import type { ChallengerSeat, VsGauntletPublic, VsMatchEvaluation } from './duel.ts';
 
 export type { Faction };
 
@@ -127,3 +128,63 @@ export const EPITAPH_PRESETS: ReadonlyArray<{ id: string; text: string }> = Obje
   { id: 'inside_draw', text: 'Chased an inside straight past Midnight.' },
   { id: 'greedy_cut', text: 'Tossed four cards and drew pure dust.' },
 ]);
+
+export interface DuelProfile {
+  rating: number;
+  vsWins: number;
+  vsLosses: number;
+  totalMatches: number;
+  totalGoldenCuts: number;
+  equippedArchetype: string;
+  unlockedArchetypes: string[];
+  currentTitle: string;
+  stolenTitle: string | null;
+  latestGauntletCode: string | null;
+}
+
+export interface DuelFeedEntry {
+  winnerName: string;
+  winnerFaction: Faction;
+  loserName: string;
+  loserFaction: Faction;
+  scoreLine: string;
+  finisherAttack: string;
+  stoleTitle: string | null;
+  createdAt: number;
+}
+
+export interface VsLobbyResponse {
+  gauntlets: VsGauntletPublic[];
+  feed: DuelFeedEntry[];
+  profile: DuelProfile;
+}
+
+export interface SubmitVsDuelRequest {
+  code: string;
+  faction: Faction;
+  archetypeId?: string;
+  masks: [number, number, number];
+  publishCounterGauntlet?: boolean;
+}
+
+export interface SubmitVsDuelResponse {
+  ok: true;
+  ranked: boolean;
+  match: VsMatchEvaluation;
+  ratingBefore: number;
+  ratingAfter: number;
+  ratingDelta: number;
+  stoleTitle: string | null;
+  newlyUnlockedArchetypes: string[];
+  publishedGauntlet: VsGauntletPublic | null;
+  lobby: VsLobbyResponse;
+}
+
+export interface ThrowGauntletRequest {
+  faction: Faction;
+  archetypeId?: string;
+  seeds: [number, number, number];
+  challengerSeat: ChallengerSeat;
+  masks: [number, number, number];
+  taunt?: string;
+}
