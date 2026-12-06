@@ -471,9 +471,9 @@ function renderSummaryCard(): string {
     .join('');
 
   const firstGoldenHtml = state.claimedFirstGolden
-    ? `<div class="verdict-banner is-win" style="padding:6px 8px;font-size:12px;">⭐ <strong>FIRST OUTLAW!</strong> You were the first player today to land a Golden Cut sweep!</div>`
+    ? `<div class="verdict-banner is-win" style="padding:6px 8px;font-size:12px;">⭐ <strong>FIRST OUTLAW!</strong> You claimed today's first Golden Cut honor!</div>`
     : state.community.firstGoldenOutlaw
-      ? `<div style="font-size:11.5px;text-align:center;color:var(--text-muted);">⭐ First Golden Sweep Today: <strong>u/${escapeHtml(state.community.firstGoldenOutlaw.username)}</strong> (${state.community.firstGoldenOutlaw.score} pts)</div>`
+      ? `<div style="font-size:11.5px;text-align:center;color:var(--text-muted);">⭐ First Golden Cut Honor: <strong>u/${escapeHtml(state.community.firstGoldenOutlaw.username)}</strong> (${state.community.firstGoldenOutlaw.score} pts)</div>`
       : '';
 
   const lostAny = wins < 2 && state.user.loggedIn && !state.user.tombstonePlaced && !state.practiceMode;
