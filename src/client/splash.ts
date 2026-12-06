@@ -105,8 +105,8 @@ function render(): void {
 
   const ctaLabel =
     user?.alreadyCompleted && user.savedRun
-      ? `VIEW YOUR SCORECARD (${user.savedRun.score} PTS · #${user.savedRun.rank}) →`
-      : `DRAW TODAY'S 3 HANDS →`;
+      ? `SCORECARD (${user.savedRun.score} PTS) · ⚔️ VS DUELS →`
+      : `DRAW TODAY'S 3 HANDS · + ⚔️ VS DUELS →`;
 
   root.innerHTML = `
     <div class="splash-top">
