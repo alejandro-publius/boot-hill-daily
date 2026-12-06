@@ -400,6 +400,32 @@ export function buildDailyShootout(dateUtc: string = todayUtcString()): DailySho
 }
 
 /**
+ * Returns the highest-scoring evaluation for each discard count (0..5),
+ * powering counterfactual "What-If" showdown analysis across all 6 toss counts.
+ */
+export function bestEvaluationByTossCount(sol: DealSolution): MaskEvaluation[] {
+  const out: MaskEvaluation[] = [];
+  for (let tossCount = 0; tossCount <= HAND_SIZE; tossCount++) {
+    const candidates = sol.evaluations.filter((e) => e.indices.length === tossCount);
+    let best = candidates[0]!;
+    for (let i = 1; i < candidates.length; i++) {
+      const cur = candidates[i]!;
+      if (
+        cur.score > best.score ||
+        (cur.score === best.score && compareHands(cur.youHand, best.youHand) > 0) ||
+        (cur.score === best.score &&
+          compareHands(cur.youHand, best.youHand) === 0 &&
+          compareHands(best.foeHand, cur.foeHand) > 0)
+      ) {
+        best = cur;
+      }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/**
  * Evaluates a player's submitted discard choice on one round and produces a
  * counterfactual "Cut Story" explaining how their toss shifted the shoe.
  */
@@ -415,7 +441,17 @@ export function evaluateRoundPlay(
 
   let cutStory: string;
   if (chosen.winner === 'cowboy' && naive.winner !== 'cowboy') {
-    cutStory = `Dead Man's Cut! Blind draw (${naive.indices.length} tossed) would have let the foe make ${naive.foeLabel}; your ${chosen.indices.length}-card cut held them to ${chosen.foeLabel}.`;
+    const downgradedFoeLabel =
+      compareHands(naive.foeHand, chosen.foeHand) > 0 && naive.foeLabel !== chosen.foeLabel;
+    const upgradedYouLabel =
+      compareHands(chosen.youHand, naive.youHand) > 0 && chosen.youLabel !== naive.youLabel;
+    if (downgradedFoeLabel) {
+      cutStory = `Dead Man's Cut! Blind draw (${naive.indices.length} tossed) fed the foe ${naive.foeLabel}; your ${chosen.indices.length}-card cut held them to ${chosen.foeLabel}.`;
+    } else if (upgradedYouLabel) {
+      cutStory = `Sharp Cut! Blind draw (${naive.indices.length} tossed) missed with ${naive.youLabel}; your ${chosen.indices.length}-card cut pulled ${chosen.youLabel} off the rail!`;
+    } else {
+      cutStory = `Dead Man's Cut! Blind draw (${naive.indices.length} tossed) lost on kickers; your ${chosen.indices.length}-card cut shifted the shoe to win with ${chosen.youLabel}.`;
+    }
   } else if (chosen.score === sol.parScore) {
     cutStory = `Golden Cut! You found the ${sol.goldenMasks.length === 1 ? 'only' : 'optimal'} ${sol.parScore}-pt line (${sol.winMaskCount}/32 lines win this deal).`;
   } else if (chosen.winner === 'cowboy') {
