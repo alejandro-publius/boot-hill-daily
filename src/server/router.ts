@@ -1,5 +1,10 @@
 import express, { type Express, type Request } from 'express';
-import type { PlaceTombstoneRequest, SubmitShootoutRequest } from '../shared/protocol.ts';
+import type {
+  PlaceTombstoneRequest,
+  SubmitShootoutRequest,
+  SubmitVsDuelRequest,
+  ThrowGauntletRequest,
+} from '../shared/protocol.ts';
 import type { BootHillService, RedditGateway, RequestContext } from './service.ts';
 
 export function createAppRouter(deps: {
@@ -88,6 +93,88 @@ export function createAppRouter(deps: {
       res.json({ ok: true });
     } catch {
       res.json({ ok: false });
+    }
+  });
+
+  // --- VS Redditor Arena & Progression Endpoints ---
+  app.get('/api/vs/lobby', async (req, res) => {
+    try {
+      const ctx = await deps.resolveContext(req);
+      const lobby = await deps.service.getVsLobby(ctx);
+      res.json(lobby);
+    } catch (err) {
+      console.error('GET /api/vs/lobby failed', err);
+      res.status(500).json({ error: 'Failed to load VS lobby' });
+    }
+  });
+
+  app.get('/api/vs/gauntlet/:code', async (req, res) => {
+    try {
+      const gauntlet = await deps.service.getGauntletByCode(req.params.code);
+      if (!gauntlet) {
+        res.status(404).json({ error: 'Challenge code not found' });
+        return;
+      }
+      res.json({ gauntlet });
+    } catch (err) {
+      console.error('GET /api/vs/gauntlet/:code failed', err);
+      res.status(500).json({ error: 'Failed to look up gauntlet' });
+    }
+  });
+
+  app.post('/api/vs/submit', async (req, res) => {
+    try {
+      const ctx = await deps.resolveContext(req);
+      const body = req.body as SubmitVsDuelRequest;
+      if (!body || !Array.isArray(body.masks) || body.masks.length !== 3) {
+        res.status(400).json({ error: 'Invalid VS masks payload' });
+        return;
+      }
+      const result = await deps.service.submitVsDuel(ctx, body);
+      res.json(result);
+    } catch (err) {
+      console.error('POST /api/vs/submit failed', err);
+      res.status(500).json({ error: 'Failed to submit VS duel' });
+    }
+  });
+
+  app.post('/api/vs/throw', async (req, res) => {
+    try {
+      const ctx = await deps.resolveContext(req);
+      const body = req.body as ThrowGauntletRequest;
+      if (!body || !Array.isArray(body.masks) || !Array.isArray(body.seeds)) {
+        res.status(400).json({ error: 'Invalid gauntlet payload' });
+        return;
+      }
+      const result = await deps.service.throwGauntlet(ctx, body);
+      res.json(result);
+    } catch (err) {
+      console.error('POST /api/vs/throw failed', err);
+      res.status(500).json({ error: 'Failed to throw gauntlet' });
+    }
+  });
+
+  app.post('/api/vs/comment-gauntlet', async (req, res) => {
+    try {
+      const ctx = await deps.resolveContext(req);
+      const { code } = req.body as { code?: string };
+      const result = await deps.service.postGauntletComment(ctx, code ?? '');
+      res.json(result);
+    } catch (err) {
+      console.error('POST /api/vs/comment-gauntlet failed', err);
+      res.status(500).json({ ok: false, message: 'Failed to post challenge comment' });
+    }
+  });
+
+  app.post('/api/profile/equip', async (req, res) => {
+    try {
+      const ctx = await deps.resolveContext(req);
+      const { archetypeId } = req.body as { archetypeId?: string };
+      const result = await deps.service.equipArchetype(ctx, archetypeId ?? '');
+      res.json(result);
+    } catch (err) {
+      console.error('POST /api/profile/equip failed', err);
+      res.status(500).json({ ok: false });
     }
   });
 

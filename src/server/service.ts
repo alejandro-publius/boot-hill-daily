@@ -7,10 +7,28 @@ import {
   type RoundPlayResult,
 } from '../shared/daily.ts';
 import {
+  buildStarterGauntlets,
+  computeEloDelta,
+  computeHighestTitle,
+  computeUnlockedArchetypes,
+  evaluateVsMatch,
+  formatGauntletChallengeComment,
+  generateGauntletCode,
+  getArchetype,
+  normalizeGauntletCode,
+  STARTING_ELO,
+  titleRankIndex,
+  toPublicGauntlet,
+  type VsGauntletPublic,
+  type VsGauntletStored,
+} from '../shared/duel.ts';
+import {
   EPITAPH_PRESETS,
   type CommunitySummary,
   type CompletedShootoutRecord,
   type DailyStateResponse,
+  type DuelFeedEntry,
+  type DuelProfile,
   type Faction,
   type FirstCutHonor,
   type GhostBossInfo,
@@ -18,8 +36,12 @@ import {
   type PlaceTombstoneRequest,
   type SubmitShootoutRequest,
   type SubmitShootoutResponse,
+  type SubmitVsDuelRequest,
+  type SubmitVsDuelResponse,
+  type ThrowGauntletRequest,
   type TombstoneEntry,
   type UserSessionState,
+  type VsLobbyResponse,
 } from '../shared/protocol.ts';
 import type { KeyValueStore } from './store.ts';
 
@@ -331,6 +353,8 @@ export class BootHillService {
       bestStreak: String(bestStreak),
       lastDateUtc: dateUtc,
       snoovatarUrl: snoovatarUrl ?? '',
+      totalMatches: String(Number(prevStats.totalMatches ?? '0') + 1),
+      totalGoldenCuts: String(Number(prevStats.totalGoldenCuts ?? '0') + goldenCuts),
     });
 
     // Composite ZSET score breaks ties cleanly by Golden Cuts, then Deal Wins.
@@ -608,5 +632,417 @@ export class BootHillService {
     if (currentHl === postId) {
       await this.store.del('post:highlighted:current');
     }
+  }
+
+  private buildProfileFromStats(stats: Record<string, string>, fallbackFaction: Faction = 'cowboy'): DuelProfile {
+    const faction: Faction =
+      stats.faction === 'wizard' ? 'wizard' : stats.faction === 'cowboy' ? 'cowboy' : fallbackFaction;
+    const rating = Math.max(800, Number(stats.rating ?? String(STARTING_ELO)));
+    const vsWins = Number(stats.vsWins ?? '0');
+    const vsLosses = Number(stats.vsLosses ?? '0');
+    const totalMatches = Number(stats.totalMatches ?? String(vsWins + vsLosses));
+    const totalGoldenCuts = Number(stats.totalGoldenCuts ?? '0');
+    const bestStreak = Number(stats.bestStreak ?? '0');
+    const stolenTitle = stats.stolenTitle || null;
+
+    const progInput = {
+      totalMatches,
+      vsWins,
+      vsLosses,
+      totalGoldenCuts,
+      rating,
+      bestStreak,
+      stolenTitle,
+    };
+    const unlockedArchetypes = computeUnlockedArchetypes(progInput);
+    const defaultArch = faction === 'wizard' ? 'apprentice' : 'billy';
+    const rawArch = stats.equippedArchetype || defaultArch;
+    const equippedArchetype = unlockedArchetypes.includes(rawArch) ? rawArch : defaultArch;
+    const currentTitle = computeHighestTitle(progInput);
+
+    return {
+      rating,
+      vsWins,
+      vsLosses,
+      totalMatches,
+      totalGoldenCuts,
+      equippedArchetype,
+      unlockedArchetypes,
+      currentTitle,
+      stolenTitle,
+      latestGauntletCode: stats.latestGauntletCode || null,
+    };
+  }
+
+  async getDuelProfile(ctx: RequestContext): Promise<DuelProfile> {
+    if (!ctx.userId) {
+      return this.buildProfileFromStats({});
+    }
+    const stats = await this.store.hGetAll(`user:${ctx.userId}:stats`);
+    return this.buildProfileFromStats(stats);
+  }
+
+  private async getStoredGauntlet(code: string): Promise<VsGauntletStored | null> {
+    const clean = normalizeGauntletCode(code);
+    if (!clean) return null;
+    const raw = await this.store.get(`vs:gauntlet:${clean}`);
+    if (raw) {
+      try {
+        return JSON.parse(raw) as VsGauntletStored;
+      } catch {
+        // ignore malformed
+      }
+    }
+    const starter = buildStarterGauntlets().find((s) => s.code === clean);
+    return starter ?? null;
+  }
+
+  async getGauntletByCode(code: string): Promise<VsGauntletPublic | null> {
+    const found = await this.getStoredGauntlet(code);
+    return found ? toPublicGauntlet(found) : null;
+  }
+
+  private async recordGauntlet(gauntlet: VsGauntletStored): Promise<void> {
+    await this.store.set(`vs:gauntlet:${gauntlet.code}`, JSON.stringify(gauntlet));
+    await this.store.expire(`vs:gauntlet:${gauntlet.code}`, THIRTY_DAYS_SECONDS);
+    const rawCodes = await this.store.get('vs:codes:recent');
+    const existing: string[] = rawCodes ? (JSON.parse(rawCodes) as string[]) : [];
+    const deduped = [gauntlet.code, ...existing.filter((c) => c !== gauntlet.code)].slice(0, 14);
+    await this.store.set('vs:codes:recent', JSON.stringify(deduped));
+  }
+
+  async getVsLobby(ctx: RequestContext): Promise<VsLobbyResponse> {
+    const [rawCodes, rawFeed, profile] = await Promise.all([
+      this.store.get('vs:codes:recent'),
+      this.store.get('vs:feed:recent'),
+      this.getDuelProfile(ctx),
+    ]);
+
+    const codes: string[] = rawCodes ? (JSON.parse(rawCodes) as string[]) : [];
+    const storedList: VsGauntletStored[] = [];
+    for (const c of codes) {
+      const g = await this.getStoredGauntlet(c);
+      if (g) storedList.push(g);
+    }
+
+    const seen = new Set(storedList.map((g) => g.code));
+    for (const starter of buildStarterGauntlets()) {
+      if (!seen.has(starter.code)) {
+        storedList.push(starter);
+      }
+    }
+
+    const feed: DuelFeedEntry[] = rawFeed ? (JSON.parse(rawFeed) as DuelFeedEntry[]) : [];
+    return {
+      gauntlets: storedList.slice(0, 12).map(toPublicGauntlet),
+      feed: feed.slice(0, 8),
+      profile,
+    };
+  }
+
+  async throwGauntlet(
+    ctx: RequestContext,
+    req: ThrowGauntletRequest,
+  ): Promise<{ ok: boolean; gauntlet: VsGauntletPublic | null; lobby: VsLobbyResponse }> {
+    if (!ctx.userId || !ctx.username) {
+      return { ok: false, gauntlet: null, lobby: await this.getVsLobby(ctx) };
+    }
+    const stats = await this.store.hGetAll(`user:${ctx.userId}:stats`);
+    const profile = this.buildProfileFromStats(stats, req.faction);
+    const arch = getArchetype(req.archetypeId ?? profile.equippedArchetype, req.faction);
+    const snoovatarUrl =
+      stats.snoovatarUrl || (await this.reddit.getSnoovatarUrl(ctx.username).catch(() => null));
+
+    const cleanMasks: [number, number, number] = [
+      Math.max(0, Math.min(31, Math.trunc(req.masks[0] ?? 0))),
+      Math.max(0, Math.min(31, Math.trunc(req.masks[1] ?? 0))),
+      Math.max(0, Math.min(31, Math.trunc(req.masks[2] ?? 0))),
+    ];
+    const cleanSeeds: [number, number, number] = [
+      Math.trunc(req.seeds[0] ?? 1),
+      Math.trunc(req.seeds[1] ?? 2),
+      Math.trunc(req.seeds[2] ?? 3),
+    ];
+
+    const code = generateGauntletCode(
+      `${ctx.username}:${cleanSeeds.join('-')}:${cleanMasks.join('-')}`,
+    );
+    const gauntlet: VsGauntletStored = {
+      code,
+      challengerUsername: ctx.username,
+      challengerUserId: ctx.userId,
+      faction: arch.faction,
+      archetypeId: arch.id,
+      title: profile.currentTitle,
+      rating: profile.rating,
+      snoovatarUrl: snoovatarUrl ?? null,
+      seeds: cleanSeeds,
+      challengerSeat: req.challengerSeat === 'odd' ? 'odd' : 'even',
+      challengerMasks: cleanMasks,
+      taunt: String(req.taunt || arch.tagline).slice(0, 90),
+      wins: 0,
+      losses: 0,
+      isStarter: false,
+      createdAt: Date.now(),
+    };
+
+    await this.recordGauntlet(gauntlet);
+    await this.store.hSet(`user:${ctx.userId}:stats`, {
+      faction: arch.faction,
+      equippedArchetype: arch.id,
+      latestGauntletCode: code,
+    });
+
+    const lobby = await this.getVsLobby(ctx);
+    await this.reddit.publishRealtime('bhd_vs_arena', { lobby }).catch(() => undefined);
+    return { ok: true, gauntlet: toPublicGauntlet(gauntlet), lobby };
+  }
+
+  async submitVsDuel(
+    ctx: RequestContext,
+    req: SubmitVsDuelRequest,
+  ): Promise<SubmitVsDuelResponse> {
+    const target =
+      (await this.getStoredGauntlet(req.code)) ?? buildStarterGauntlets()[0]!;
+    const cleanMasks: [number, number, number] = [
+      Math.max(0, Math.min(31, Math.trunc(req.masks[0] ?? 0))),
+      Math.max(0, Math.min(31, Math.trunc(req.masks[1] ?? 0))),
+      Math.max(0, Math.min(31, Math.trunc(req.masks[2] ?? 0))),
+    ];
+    const faction: Faction = req.faction === 'wizard' ? 'wizard' : 'cowboy';
+
+    const match = evaluateVsMatch({
+      gauntlet: target,
+      youFaction: faction,
+      masks: cleanMasks,
+    });
+
+    // Unauthenticated guest path: simulate progression cleanly without writing Redis
+    if (!ctx.userId || !ctx.username) {
+      const ratingBefore = STARTING_ELO;
+      const ratingDelta = computeEloDelta(ratingBefore, target.rating, match.winner);
+      const ratingAfter = Math.max(800, ratingBefore + ratingDelta);
+      const simStats: Record<string, string> = {
+        faction,
+        rating: String(ratingAfter),
+        vsWins: match.winner === 'you' ? '1' : '0',
+        vsLosses: match.winner === 'foe' ? '1' : '0',
+        totalMatches: '1',
+        totalGoldenCuts: String(match.goldenCuts),
+      };
+      const lobby = await this.getVsLobby(ctx);
+      const simProfile = this.buildProfileFromStats(simStats, faction);
+      return {
+        ok: true,
+        ranked: false,
+        match,
+        ratingBefore,
+        ratingAfter,
+        ratingDelta,
+        stoleTitle: null,
+        newlyUnlockedArchetypes: simProfile.unlockedArchetypes.filter(
+          (id) => id !== 'billy' && id !== 'apprentice',
+        ),
+        publishedGauntlet: null,
+        lobby: { ...lobby, profile: simProfile },
+      };
+    }
+
+    const prevStats = await this.store.hGetAll(`user:${ctx.userId}:stats`);
+    const prevProfile = this.buildProfileFromStats(prevStats, faction);
+    const isSelfDuel = target.challengerUserId === ctx.userId;
+
+    const ratingBefore = prevProfile.rating;
+    const ratingDelta = isSelfDuel ? 0 : computeEloDelta(ratingBefore, target.rating, match.winner);
+    const ratingAfter = Math.max(800, ratingBefore + ratingDelta);
+
+    const nextWins = prevProfile.vsWins + (!isSelfDuel && match.winner === 'you' ? 1 : 0);
+    const nextLosses = prevProfile.vsLosses + (!isSelfDuel && match.winner === 'foe' ? 1 : 0);
+    const nextMatches = prevProfile.totalMatches + 1;
+    const nextGolden = prevProfile.totalGoldenCuts + match.goldenCuts;
+
+    let stoleTitle: string | null = null;
+    let nextStolenTitle = prevProfile.stolenTitle;
+    if (
+      !isSelfDuel &&
+      match.winner === 'you' &&
+      titleRankIndex(target.title) > titleRankIndex(prevProfile.currentTitle)
+    ) {
+      stoleTitle = target.title;
+      nextStolenTitle = target.title;
+    }
+
+    const snoovatarUrl =
+      prevStats.snoovatarUrl ||
+      (await this.reddit.getSnoovatarUrl(ctx.username).catch(() => null));
+
+    const chosenArch = getArchetype(req.archetypeId ?? prevProfile.equippedArchetype, faction);
+    const updatedFields: Record<string, string> = {
+      username: ctx.username,
+      faction: chosenArch.faction,
+      rating: String(ratingAfter),
+      vsWins: String(nextWins),
+      vsLosses: String(nextLosses),
+      totalMatches: String(nextMatches),
+      totalGoldenCuts: String(nextGolden),
+      equippedArchetype: chosenArch.id,
+      snoovatarUrl: snoovatarUrl ?? '',
+    };
+    if (nextStolenTitle) {
+      updatedFields.stolenTitle = nextStolenTitle;
+    }
+    await this.store.hSet(`user:${ctx.userId}:stats`, updatedFields);
+
+    // Update target Gauntlet W/L record in Redis
+    if (!isSelfDuel) {
+      const updatedTarget: VsGauntletStored = {
+        ...target,
+        wins: target.wins + (match.winner === 'foe' ? 1 : 0),
+        losses: target.losses + (match.winner === 'you' ? 1 : 0),
+      };
+      await this.store.set(`vs:gauntlet:${target.code}`, JSON.stringify(updatedTarget));
+    }
+
+    const nextStats = await this.store.hGetAll(`user:${ctx.userId}:stats`);
+    const nextProfile = this.buildProfileFromStats(nextStats, chosenArch.faction);
+    const newlyUnlockedArchetypes = nextProfile.unlockedArchetypes.filter(
+      (id) => !prevProfile.unlockedArchetypes.includes(id),
+    );
+
+    // Auto-mint a live Counter-Gauntlet when winning (or if player has no gauntlet yet)
+    let publishedGauntlet: VsGauntletPublic | null = null;
+    if (
+      req.publishCounterGauntlet !== false &&
+      (match.winner === 'you' || !prevProfile.latestGauntletCode)
+    ) {
+      const counterSeat = target.challengerSeat === 'even' ? 'odd' : 'even';
+      const code = generateGauntletCode(
+        `${ctx.username}:${target.seeds.join('-')}:${cleanMasks.join('-')}`,
+      );
+      const minted: VsGauntletStored = {
+        code,
+        challengerUsername: ctx.username,
+        challengerUserId: ctx.userId,
+        faction: chosenArch.faction,
+        archetypeId: chosenArch.id,
+        title: nextProfile.currentTitle,
+        rating: ratingAfter,
+        snoovatarUrl: snoovatarUrl ?? null,
+        seeds: target.seeds,
+        challengerSeat: counterSeat,
+        challengerMasks: cleanMasks,
+        taunt: chosenArch.tagline,
+        wins: 0,
+        losses: 0,
+        isStarter: false,
+        createdAt: Date.now(),
+      };
+      await this.recordGauntlet(minted);
+      await this.store.hSet(`user:${ctx.userId}:stats`, { latestGauntletCode: code });
+      publishedGauntlet = toPublicGauntlet(minted);
+    }
+
+    // Update dynamic Reddit user flair with Archetype + RP!
+    const streak = Math.max(1, Number(nextStats.streak ?? '1'));
+    const flairLabel = `${chosenArch.faction === 'cowboy' ? '🤠' : '🧙'} ${chosenArch.name} · ${ratingAfter} RP · 🔥 ${streak}d`;
+    await this.reddit
+      .setUserFlair(ctx.subredditName, ctx.username, flairLabel, chosenArch.faction)
+      .catch(() => false);
+
+    // Push live Kill-Feed entry & broadcast on @devvit/realtime
+    if (!isSelfDuel && match.winner !== 'draw') {
+      const winningRound = [...match.rounds]
+        .reverse()
+        .find((r) => r.attack !== null);
+      const finisherAttack = winningRound?.attack?.name ?? 'Quickdraw';
+      const feedEntry: DuelFeedEntry = {
+        winnerName: match.winner === 'you' ? ctx.username : target.challengerUsername,
+        winnerFaction: match.winner === 'you' ? chosenArch.faction : target.faction,
+        loserName: match.winner === 'you' ? target.challengerUsername : ctx.username,
+        loserFaction: match.winner === 'you' ? target.faction : chosenArch.faction,
+        scoreLine:
+          match.winner === 'you'
+            ? `${match.youWins}-${match.foeWins}`
+            : `${match.foeWins}-${match.youWins}`,
+        finisherAttack,
+        stoleTitle,
+        createdAt: Date.now(),
+      };
+      const rawFeed = await this.store.get('vs:feed:recent');
+      const feedList: DuelFeedEntry[] = rawFeed ? (JSON.parse(rawFeed) as DuelFeedEntry[]) : [];
+      feedList.unshift(feedEntry);
+      await this.store.set('vs:feed:recent', JSON.stringify(feedList.slice(0, 12)));
+    }
+
+    const lobby = await this.getVsLobby(ctx);
+    await this.reddit.publishRealtime('bhd_vs_arena', { lobby }).catch(() => undefined);
+
+    return {
+      ok: true,
+      ranked: !isSelfDuel,
+      match,
+      ratingBefore,
+      ratingAfter,
+      ratingDelta,
+      stoleTitle,
+      newlyUnlockedArchetypes,
+      publishedGauntlet,
+      lobby,
+    };
+  }
+
+  async equipArchetype(
+    ctx: RequestContext,
+    archetypeId: string,
+  ): Promise<{ ok: boolean; profile: DuelProfile }> {
+    const profile = await this.getDuelProfile(ctx);
+    if (!ctx.userId || !ctx.username) {
+      const arch = getArchetype(archetypeId, 'cowboy');
+      return {
+        ok: true,
+        profile: { ...profile, equippedArchetype: arch.id },
+      };
+    }
+    if (!profile.unlockedArchetypes.includes(archetypeId)) {
+      return { ok: false, profile };
+    }
+    const arch = getArchetype(archetypeId, 'cowboy');
+    await this.store.hSet(`user:${ctx.userId}:stats`, {
+      equippedArchetype: arch.id,
+      faction: arch.faction,
+    });
+    const updated = await this.getDuelProfile(ctx);
+    return { ok: true, profile: updated };
+  }
+
+  async postGauntletComment(
+    ctx: RequestContext,
+    code: string,
+  ): Promise<{ ok: boolean; commentId?: string; message?: string }> {
+    if (!ctx.userId || !ctx.username || !ctx.postId) {
+      return { ok: false, message: 'Sign in on Reddit to post a gauntlet challenge.' };
+    }
+    const gauntlet = await this.getStoredGauntlet(code);
+    if (!gauntlet) {
+      return { ok: false, message: 'Gauntlet code not found.' };
+    }
+    const flagKey = `user:${ctx.userId}:gauntlet_comments`;
+    const firstForCode = await this.store.hSetNX(flagKey, gauntlet.code, '1');
+    if (firstForCode === 0) {
+      return { ok: false, message: `Challenge #${gauntlet.code} is already posted to this thread.` };
+    }
+    await this.store.expire(flagKey, THIRTY_DAYS_SECONDS);
+
+    const arch = getArchetype(gauntlet.archetypeId, gauntlet.faction);
+    const text = formatGauntletChallengeComment({
+      code: gauntlet.code,
+      faction: gauntlet.faction,
+      archetypeName: arch.name,
+      rating: gauntlet.rating,
+      wins: gauntlet.wins,
+      losses: gauntlet.losses,
+    });
+    const commentId = await this.reddit.submitUserComment(ctx.postId, text);
+    return { ok: Boolean(commentId), commentId: commentId ?? undefined };
   }
 }

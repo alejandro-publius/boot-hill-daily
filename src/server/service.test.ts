@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDailyShootout, solveDeal } from '../shared/daily.ts';
+import { solveVsDeal } from '../shared/duel.ts';
 import { BootHillService, type RedditGateway } from './service.ts';
 import { InMemoryStore } from './store.ts';
 
@@ -191,4 +192,56 @@ test('publishDailyDealPost rotates Community Highlights (0.14.7) and cleanupDele
     dateUtc: '2026-12-06',
   });
   assert.equal(afterDel.alreadyPosted, false);
+});
+
+test('VS Redditor Arena updates Elo, steals higher Wanted Titles, mints Counter-Gauntlets & posts #CODE challenges', async () => {
+  const store = new InMemoryStore();
+  const { gateway, comments } = makeFakeGateway();
+  const service = new BootHillService({ store, reddit: gateway });
+
+  const aliceCtx = {
+    userId: 't2_alice',
+    username: 'alice_outlaw',
+    postId: 't3_vs',
+    subredditName: 'boot_hill_daily_dev',
+  };
+
+  const initialLobby = await service.getVsLobby(aliceCtx);
+  assert.ok(initialLobby.gauntlets.length >= 4);
+  assert.equal(initialLobby.profile.rating, 1000);
+
+  // Beat high-rated starter Lantern_Morrow (#WRTH, Rune Breaker, 1095 RP) to steal title & unlock archetypes!
+  const target = initialLobby.gauntlets.find((g) => g.code === 'WRTH')!;
+  const winMasks: [number, number, number] = [
+    solveVsDeal(target.seeds[0], target.challengerSeat, target.challengerMasks[0], 2).parMask,
+    solveVsDeal(target.seeds[1], target.challengerSeat, target.challengerMasks[1], 1).parMask,
+    solveVsDeal(target.seeds[2], target.challengerSeat, target.challengerMasks[2], 1).parMask,
+  ];
+
+  const vsRes = await service.submitVsDuel(aliceCtx, {
+    code: 'WRTH',
+    faction: 'cowboy',
+    masks: winMasks,
+  });
+
+  assert.equal(vsRes.ranked, true);
+  assert.equal(vsRes.match.winner, 'you');
+  assert.ok(vsRes.ratingDelta > 15);
+  assert.equal(vsRes.stoleTitle, 'Rune Breaker');
+  assert.ok(vsRes.newlyUnlockedArchetypes.includes('mesa_scout'));
+  assert.ok(vsRes.publishedGauntlet !== null);
+
+  // Equip newly unlocked archetype
+  const eq = await service.equipArchetype(aliceCtx, 'mesa_scout');
+  assert.equal(eq.ok, true);
+  assert.equal(eq.profile.equippedArchetype, 'mesa_scout');
+
+  // Post #CODE challenge comment & look up gauntlet by code
+  const mintedCode = vsRes.publishedGauntlet!.code;
+  const lookedUp = await service.getGauntletByCode(mintedCode);
+  assert.equal(lookedUp?.challengerUsername, 'alice_outlaw');
+
+  const postRes = await service.postGauntletComment(aliceCtx, mintedCode);
+  assert.equal(postRes.ok, true);
+  assert.match(comments[0]!, new RegExp(`#${mintedCode}`));
 });
