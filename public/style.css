@@ -1032,10 +1032,10 @@ body.crt-mode::after {
 .duel-stage {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(92px, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.12fr) auto minmax(0, 1.12fr);
   align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 5px;
+  padding: 6px 7px;
   border-radius: 12px;
   border: 1px solid rgba(228, 174, 86, 0.45);
   background:
@@ -1043,6 +1043,16 @@ body.crt-mode::after {
     url("./assets/sundown-mesa.webp") center 48% / cover no-repeat;
   overflow: hidden;
   min-height: 68px;
+}
+
+.duel-stage .fighter-avatar-wrap {
+  width: 32px;
+  height: 32px;
+}
+
+.duel-stage .fighter-svg {
+  width: 32px;
+  height: 32px;
 }
 
 .duel-stage.stage-shake {

@@ -462,8 +462,8 @@ function renderActiveDuelTable(): string {
           : `R${ctx.roundNumber} Lost (+${latestResult.score})`;
   } else {
     stageBanner = ctx.isVs
-      ? `Duel #${state.vsTarget?.code ?? 'VS'} · Turn 1`
-      : `#${String(state.shootout.editionNumber).padStart(3, '0')} · Your Turn`;
+      ? `#${state.vsTarget?.code ?? 'VS'} · Turn 1`
+      : `#${String(state.shootout.editionNumber).padStart(3, '0')} · Turn 1`;
   }
 
   const clashSide: 'you' | 'foe' | 'draw' | null =
