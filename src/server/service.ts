@@ -951,9 +951,10 @@ export class BootHillService {
 
     // Push live Kill-Feed entry & broadcast on @devvit/realtime
     if (!isSelfDuel && match.winner !== 'draw') {
+      const winnerSeat = match.winner === 'you' ? 'cowboy' : 'wizard';
       const winningRound = [...match.rounds]
         .reverse()
-        .find((r) => r.attack !== null);
+        .find((r) => r.winner === winnerSeat && r.attack !== null);
       const finisherAttack = winningRound?.attack?.name ?? 'Quickdraw';
       const feedEntry: DuelFeedEntry = {
         winnerName: match.winner === 'you' ? ctx.username : target.challengerUsername,
