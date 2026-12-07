@@ -2,7 +2,7 @@
 
 **Three seeded hands at the Saloon's back table. One visible draw rail. Cut the Wizard off his outs—then duel real Redditors' recorded hands.**
 
-Built natively on **Reddit Devvit Web (`@devvit/web@0.15.6` + `@devvit/analytics@0.15.6`)** for **Reddit's Game of the Day Hackathon** (*Best Daily Game* + *Best Ported Daily Game*).
+Built natively on **Reddit Devvit Web (`@devvit/web@0.15.7` + `@devvit/analytics@0.15.7`)** for **Reddit's Game of the Day Hackathon** (*Best Daily Game* + *Best Ported Daily Game*).
 
 ---
 
@@ -22,9 +22,9 @@ Standard poker has luck. **Boot Hill Daily has zero luck and zero gambling:**
 
 | Rubric Pillar | Built & Verified in `boot-hill-daily` |
 | :--- | :--- |
-| **1. Delightful UX** *(Tie-Breaker #1)* | Scroll-trap-free inline feed card (`splash.html` with live Deal 1 Tell + Rail preview) + `_direct_launch` (`0.15.4`); `0px`-overflow `390×844` portrait table; `⚡ STEAL` tactical rail badges; 3-beat turn choreography + signature attack VFX; interactive `What if:` counterfactual scrubber; 1-tapYesterday Archive replay; optional CRT retro mode. |
+| **1. Delightful UX** *(Tie-Breaker #1)* | Zero-splash-gate **direct `512px` inline Reddit post play** (`0px` overflow at `520×512` & `390×512`, plus optional `⛶` expanded `390×844` view); Devpost **Focused Gameplay** active-play declutter; `⚡ STEAL` tactical rail badges; 3-beat turn choreography + signature attack VFX; interactive `What if:` counterfactual scrubber; 1-tap Yesterday Archive replay; optional CRT retro mode. |
 | **2. Polish** | Pure vector SVG court/Ace medallions & fighter silhouettes (zero AI-generated card slop, zero external webview URLs); synthesized WebAudio attack & card foley with mute memory; split browser/server TypeScript (`0` warnings) + `17/17` unit/integration tests + 30-day seed calibration test in GitHub Actions CI; full keyboard (`1–5`, `D`, `0–5`, `U`, `C`) & VoiceOver ARIA live regions. |
-| **3. Reddit-y** | Real `u/` usernames & Snoovatars; Yesterday's `#1` promoted to Today's Wanted Boss; dynamic Faction + Archetype + Elo + Streak User Flair (`🤠 High Noon Sheriff · 1048 RP · 🔥 3d`); 1-tap spoiler-free Daily Receipt comments & `#CODE` Gauntlet Challenge comments; seamless logged-out guest play -> `showLoginPrompt()` state restoration; `post.highlight()` (`0.14.7`) daily Community Highlights rotation; `@devvit/analytics` Journeys (`0.15.4`). |
+| **3. Reddit-y** | Real `u/` usernames & Snoovatars; Yesterday's `#1` promoted to Today's Wanted Boss; dynamic Faction + Archetype + Elo + Streak User Flair (`🤠 High Noon Sheriff · 1048 RP · 🔥 3d`); Devvit `0.15.7` **Commenting Game Scores** threading (optional human commentary posts top-level `T3`; score-only receipts reply cleanly under pinned `stickyCommentId` `T1`) + `#CODE` Gauntlet Challenge comments; seamless logged-out guest play -> `showLoginPrompt()` state restoration; `post.highlight()` (`0.14.7`) daily Community Highlights rotation; `@devvit/analytics` Journeys (`0.15.7`). |
 | **4. Recurring Community Play** | `00:00 UTC` daily 3-deal rollover + weekly difficulty arc (*Monday Warmup* -> *Sunday Archmage Showdown*); per-round **How Reddit Survived Today** bars (`R1 · R2 · R3 Boss`); `@devvit/realtime` **Cowboys vs. Wizards** Faction Tug-of-War & **Saloon Kill-Feed**; async `#CODE` Redditor VS Gauntlets + Elo `RP` + Wanted Title stealing. |
 
 ---
@@ -36,8 +36,8 @@ Standard poker has luck. **Boot Hill Daily has zero luck and zero gambling:**
 | Layer | Carried Over from `Cowboys vs. Wizards` (`43dd8179`) | Built Brand-New for Reddit (`Dec 5–8, 2026`) |
 | :--- | :--- | :--- |
 | **Rules & Solver** | Pure 5-card draw evaluator, tie-free hand comparator, deterministic `chooseDiscards`, & `mulberry32` PRNG (`apps/boot-hill-poker/engine.js`) + Cowboy/Wizard faction & attack lore | TypeScript port + exact `32`-mask `solveDeal` & `solveVsDeal` solvers, 30-day calibrated 3-deal generator, visible 8-card Saloon Rail + `⚡ STEAL` badges, counterfactual `What-If` analyzer, & shared-shoe VS Gauntlet engine (`even`/`odd` seat split) |
-| **Client & Feel** | Sundown Mesa / High Noon Standoff artwork & optional amber CRT mode | `390×844` portrait table, ornate SVG court/Ace cards, Cowboy vs. Wizard 3-Heart Duel Stage, 3-beat turn choreography, 6 weapon-specific WebAudio synths, inline `splash.html` card preview, & 8 unlockable Fighter Loadouts |
-| **Reddit Backend** | None (original was static single-player web/CLI) | Devvit `0.15.6` Express server, tamper-proof move replay, Redis ZSET leaderboards, atomic `hSetNX` First-Outlaw honor, Yesterday's `#1` Wanted Boss promotion, per-round survival telemetry, Async VS Arena + Elo `RP` + `#CODE` thread challenges, `@devvit/realtime` Faction War & Kill-Feed, `00:00 UTC` scheduler with `post.highlight()` (`0.14.7`), & `onPostDelete` cleanup |
+| **Client & Feel** | Sundown Mesa / High Noon Standoff artwork & optional amber CRT mode | Zero-splash-gate `520×512` / `390×512` inline Reddit post layout + `390×844` expanded table, Devpost *Focused Gameplay* active-play HUD, ornate SVG court/Ace cards, Cowboy vs. Wizard 3-Heart Duel Stage, 3-beat turn choreography, 6 weapon-specific WebAudio synths, & 8 unlockable Fighter Loadouts |
+| **Reddit Backend** | None (original was static single-player web/CLI) | Devvit `0.15.7` Express server, tamper-proof move replay, Redis ZSET leaderboards, atomic `hSetNX` First-Outlaw honor, Yesterday's `#1` Wanted Boss promotion, per-round survival telemetry, `0.15.7` pinned score-thread vs. human commentary routing, Async VS Arena + Elo `RP` + `#CODE` thread challenges, `@devvit/realtime` Faction War & Kill-Feed, `00:00 UTC` scheduler with `post.highlight()` (`0.14.7`), & `onPostDelete` cleanup |
 
 ---
 
