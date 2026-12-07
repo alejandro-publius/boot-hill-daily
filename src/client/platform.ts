@@ -1,7 +1,9 @@
 // Safe wrappers over @devvit/web/client with graceful local-harness fallbacks.
 import {
+  addWebViewModeListener,
   connectRealtime,
   context,
+  getWebViewMode,
   requestExpandedMode,
   showLoginPrompt,
   showToast,
@@ -14,6 +16,26 @@ export const inReddit: boolean = (() => {
     return false;
   }
 })();
+
+export function isInlineFeedView(): boolean {
+  if (!inReddit) {
+    return window.innerHeight <= 560;
+  }
+  try {
+    return getWebViewMode() === 'inline';
+  } catch {
+    return window.innerHeight <= 560;
+  }
+}
+
+export function onWebViewModeChange(cb: () => void): void {
+  if (!inReddit) return;
+  try {
+    addWebViewModeListener(() => cb());
+  } catch {
+    // ignore
+  }
+}
 
 export function openExpandedGame(ev: MouseEvent, editionTitle: string): void {
   if (!inReddit) {

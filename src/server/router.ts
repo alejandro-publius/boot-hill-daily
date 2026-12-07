@@ -78,8 +78,17 @@ export function createAppRouter(deps: {
   app.post('/api/comment-receipt', async (req, res) => {
     try {
       const ctx = await deps.resolveContext(req);
-      const { dateUtc, text } = req.body as { dateUtc?: string; text?: string };
-      const result = await deps.service.postReceiptComment(ctx, dateUtc ?? '', text ?? '');
+      const { dateUtc, text, userNote } = req.body as {
+        dateUtc?: string;
+        text?: string;
+        userNote?: string;
+      };
+      const result = await deps.service.postReceiptComment(
+        ctx,
+        dateUtc ?? '',
+        text ?? '',
+        userNote,
+      );
       res.json(result);
     } catch (err) {
       console.error('POST /api/comment-receipt failed', err);

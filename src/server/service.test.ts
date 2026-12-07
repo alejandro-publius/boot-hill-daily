@@ -20,8 +20,8 @@ function makeFakeGateway() {
       flairs.push(`${username}:${text}`);
       return true;
     },
-    async submitUserComment(_postId, text) {
-      comments.push(text);
+    async submitUserComment(targetId, text) {
+      comments.push(`${targetId}::${text}`);
       return `t1_${comments.length}`;
     },
     async subscribeCurrentUser() {},
@@ -192,6 +192,41 @@ test('publishDailyDealPost rotates Community Highlights (0.14.7) and cleanupDele
     dateUtc: '2026-12-06',
   });
   assert.equal(afterDel.alreadyPosted, false);
+
+  // Verify 0.15.7 Commenting Game Scores pattern: score-only replies under sticky, human note posts top-level
+  const { gateway: g2, comments: c2 } = makeFakeGateway();
+  const s2 = new BootHillService({ store: new InMemoryStore(), reddit: g2 });
+  const dailyPost = await s2.publishDailyDealPost({
+    subredditName: 'boot_hill_daily_dev',
+    dateUtc: '2026-12-07',
+  });
+  const scoreOnly = await s2.postReceiptComment(
+    {
+      userId: 't2_u1',
+      username: 'u1',
+      postId: dailyPost.postId,
+      subredditName: 'boot_hill_daily_dev',
+    },
+    '2026-12-07',
+    'Boot Hill Daily #007',
+    '',
+  );
+  assert.equal(scoreOnly.threadedUnderSticky, true);
+  assert.match(c2[0]!, /^t1_sticky::/);
+
+  const withNote = await s2.postReceiptComment(
+    {
+      userId: 't2_u2',
+      username: 'u2',
+      postId: dailyPost.postId,
+      subredditName: 'boot_hill_daily_dev',
+    },
+    '2026-12-07',
+    'Boot Hill Daily #007',
+    'Tossing my own Ace on Deal 3 felt wild!',
+  );
+  assert.equal(withNote.threadedUnderSticky, false);
+  assert.match(c2[1]!, new RegExp(`^${dailyPost.postId}::Tossing my own Ace`));
 });
 
 test('VS Redditor Arena updates Elo, steals higher Wanted Titles, mints Counter-Gauntlets & posts #CODE challenges', async () => {

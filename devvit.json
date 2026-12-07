@@ -5,7 +5,7 @@
     "dir": "public",
     "entrypoints": {
       "default": {
-        "entry": "splash.html",
+        "entry": "play.html",
         "height": "tall",
         "styles": {
           "backgroundColor": "#23150EFF",
@@ -14,6 +14,9 @@
       },
       "game": {
         "entry": "play.html"
+      },
+      "splash": {
+        "entry": "splash.html"
       },
       "_direct_launch": {
         "entry": "play.html"
