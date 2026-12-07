@@ -20,6 +20,8 @@ export interface RailSlot {
   index: number;
   card: string;
   owner: RailOwner;
+  stolenFromFoe?: boolean;
+  isKeySteal?: boolean;
 }
 
 export interface MaskEvaluation {
@@ -193,15 +195,27 @@ export function previewRail(
   railCards: readonly string[],
   youTossCount: number,
   foeTossCount: number,
+  highlightRanks?: readonly number[],
 ): RailSlot[] {
   const m = Math.max(0, Math.min(HAND_SIZE, youTossCount));
   const k = Math.max(0, Math.min(HAND_SIZE, foeTossCount));
+  const rankSet = highlightRanks ? new Set(highlightRanks) : null;
   return railCards.map((card, index) => {
     let owner: RailOwner = 'deck';
     if (index < m) owner = 'you';
     else if (index < m + k) owner = 'foe';
-    return { index, card, owner };
+    const stolenFromFoe = index < m && index < k;
+    const rv = rankValue(card);
+    const isKeySteal =
+      stolenFromFoe && (rv >= 11 || (rankSet !== null && rankSet.has(rv)));
+    return { index, card, owner, stolenFromFoe, isKeySteal };
   });
+}
+
+export function shiftDateUtc(dateUtc: string, deltaDays: number): string {
+  const base = isValidDateUtc(dateUtc) ? dateUtc : todayUtcString();
+  const ms = Date.parse(`${base}T00:00:00Z`) + deltaDays * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 /**

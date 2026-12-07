@@ -178,9 +178,15 @@ export class BootHillService {
       }
     }
 
+    const beatBossCount = Number(warHash.beat_boss ?? '0');
     return {
       totalPlayers,
-      beatBossCount: Number(warHash.beat_boss ?? '0'),
+      beatBossCount,
+      roundWinCounts: [
+        Number(warHash.r1_wins ?? '0'),
+        Number(warHash.r2_wins ?? '0'),
+        beatBossCount,
+      ],
       cowboyPlayers: Number(warHash.cowboy_players ?? '0'),
       wizardPlayers: Number(warHash.wizard_players ?? '0'),
       cowboyPoints: 500 + Number(warHash.cowboy_pts ?? '0'),
@@ -385,6 +391,12 @@ export class BootHillService {
       faction === 'cowboy' ? 'cowboy_pts' : 'wizard_pts',
       score,
     );
+    if (rounds[0].winner === 'cowboy') {
+      await this.store.hIncrBy(`war:daily:${dateUtc}`, 'r1_wins', 1);
+    }
+    if (rounds[1].winner === 'cowboy') {
+      await this.store.hIncrBy(`war:daily:${dateUtc}`, 'r2_wins', 1);
+    }
     if (rounds[2].winner === 'cowboy') {
       await this.store.hIncrBy(`war:daily:${dateUtc}`, 'beat_boss', 1);
     }

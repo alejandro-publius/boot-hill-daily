@@ -6,6 +6,7 @@ import {
   indicesToMask,
   maskToIndices,
   previewRail,
+  shiftDateUtc,
   solveDeal,
   todayUtcString,
   type DailyShootout,
@@ -28,7 +29,7 @@ import {
   type VsGauntletPublic,
   type VsRoundOutcome,
 } from '../shared/duel.ts';
-import { cardName, evaluateHand } from '../shared/engine.ts';
+import { cardName, evaluateHand, rankValue } from '../shared/engine.ts';
 import {
   EPITAPH_PRESETS,
   type CommunitySummary,
@@ -76,6 +77,8 @@ interface AppState {
   rankedRank: number | null;
   rankedPercentile: number | null;
   practiceMode: boolean;
+  archiveMode: boolean;
+  liveDateUtc: string;
 
   // Turn-by-turn animation choreography (shared by Daily & VS)
   animPhase: TurnAnimPhase;
@@ -533,13 +536,25 @@ function renderActiveDuelTable(): string {
     })
     .join('');
 
-  // 8-Card Saloon Draw Rail (pulses active slots during Turn 1 / Turn 2!)
+  // 8-Card Saloon Draw Rail (pulses active slots during Turn 1 / Turn 2 + ⚡ STEAL badges!)
   const youTossCount = revealed || animating ? shownYouIndices.length : marked.length;
-  const railSlots = previewRail(sol.railCards, youTossCount, sol.foeTossCount);
+  const markedLookup = new Set(marked);
+  const highlightRanks = [
+    ...sol.youInitial.filter((_, idx) => !markedLookup.has(idx)).map(rankValue),
+    ...sol.tellIndices.map((idx) => rankValue(sol.foeInitial[idx]!)),
+  ];
+  const railSlots = previewRail(
+    sol.railCards,
+    youTossCount,
+    sol.foeTossCount,
+    !revealed && !animating ? highlightRanks : undefined,
+  );
   const railHtml = railSlots
     .map((slot) => {
-      const ownerTag =
-        slot.owner === 'you'
+      const showSteal = !revealed && !animating && Boolean(slot.isKeySteal);
+      const ownerTag = showSteal
+        ? '⚡ STEAL'
+        : slot.owner === 'you'
           ? '🤠 YOU'
           : slot.owner === 'foe'
             ? '🧙 FOE'
@@ -547,7 +562,7 @@ function renderActiveDuelTable(): string {
       const pulseNow =
         (state.animPhase === 'you_draw' && slot.owner === 'you') ||
         (state.animPhase === 'foe_draw' && slot.owner === 'foe');
-      return `<div class="rail-slot owner-${slot.owner} ${pulseNow ? 'pulse-draw' : ''}">
+      return `<div class="rail-slot owner-${slot.owner} ${showSteal ? 'is-steal' : ''} ${pulseNow ? 'pulse-draw' : ''}">
         <span class="rail-owner-tag">${ownerTag}</span>
         ${renderFaceCardHtml(slot.card, { compact: true })}
       </div>`;
@@ -604,8 +619,13 @@ function renderActiveDuelTable(): string {
       <button type="button" class="secondary-btn" data-action="skip-anim">⚡ Skip Animation →</button>
     `;
   } else if (revealed && latestResult) {
-    const winCls =
-      shownWinner === 'cowboy' ? 'is-win' : shownWinner === 'wizard' ? 'is-loss' : '';
+    const isGoldenReveal = !whatIfEval && latestResult.isGoldenCut;
+    const winCls = [
+      shownWinner === 'cowboy' ? 'is-win' : shownWinner === 'wizard' ? 'is-loss' : '',
+      isGoldenReveal ? 'is-golden' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     let verdictTitle: string;
     let verdictStoryHtml: string;
@@ -784,10 +804,52 @@ function renderDailySummaryCard(): string {
     .join('');
 
   const firstGoldenHtml = state.claimedFirstGolden
-    ? `<div class="verdict-banner is-win" style="padding:6px 8px;font-size:12px;">⭐ <strong>FIRST OUTLAW!</strong> You claimed today's first Golden Cut honor!</div>`
-    : state.community.firstGoldenOutlaw
-      ? `<div style="font-size:11.5px;text-align:center;color:var(--text-muted);">⭐ First Golden Cut Honor: <strong>u/${escapeHtml(state.community.firstGoldenOutlaw.username)}</strong> (${state.community.firstGoldenOutlaw.score} pts)</div>`
-      : '';
+    ? `<div class="verdict-banner is-win is-golden" style="padding:6px 8px;font-size:12px;">⭐ <strong>FIRST OUTLAW!</strong> You claimed today's first Golden Cut honor!</div>`
+    : state.rankedRank === 1 && !state.practiceMode && !state.archiveMode
+      ? `<div class="verdict-banner is-win is-golden" style="padding:6px 8px;font-size:12px;">👑 <strong>NEW #1 SHERIFF!</strong> Hold #1 until 00:00 UTC to become Tomorrow's Round 3 Wanted Boss!</div>`
+      : state.community.firstGoldenOutlaw
+        ? `<div style="font-size:11.5px;text-align:center;color:var(--text-muted);">⭐ First Golden Cut Honor: <strong>u/${escapeHtml(state.community.firstGoldenOutlaw.username)}</strong> (${state.community.firstGoldenOutlaw.score} pts)</div>`
+        : '';
+
+  const denom = Math.max(1, state.community.totalPlayers);
+  const rCounts = state.community.roundWinCounts ?? [
+    Math.max(1, Math.round(denom * 0.75)),
+    Math.max(0, Math.round(denom * 0.45)),
+    state.community.beatBossCount,
+  ];
+  const rPcts = state.community.totalPlayers > 0
+    ? [
+        Math.min(100, Math.round((rCounts[0] / denom) * 100)),
+        Math.min(100, Math.round((rCounts[1] / denom) * 100)),
+        Math.min(100, Math.round((rCounts[2] / denom) * 100)),
+      ]
+    : state.completedRounds.map((r) => (r.winner === 'cowboy' ? 100 : 0));
+
+  const survivalFunnelHtml = `
+    <div class="survival-box" aria-label="How Reddit Survived Today">
+      <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;color:var(--brass-bright);letter-spacing:0.04em;">
+        <span>HOW REDDIT SURVIVED TODAY</span>
+        <span style="color:var(--text-muted)">${state.community.totalPlayers} Outlaws</span>
+      </div>
+      <div class="survival-bars">
+        <div class="surv-row">
+          <span>R1 Sundown</span>
+          <div class="surv-track"><div class="surv-fill" style="width:${rPcts[0]}%"></div></div>
+          <strong>${rPcts[0]}%</strong>
+        </div>
+        <div class="surv-row">
+          <span>R2 Midnight</span>
+          <div class="surv-track"><div class="surv-fill" style="width:${rPcts[1]}%"></div></div>
+          <strong>${rPcts[1]}%</strong>
+        </div>
+        <div class="surv-row">
+          <span>R3 Boss</span>
+          <div class="surv-track"><div class="surv-fill is-boss-bar" style="width:${rPcts[2]}%"></div></div>
+          <strong>${rPcts[2]}%</strong>
+        </div>
+      </div>
+    </div>
+  `;
 
   const lostAny =
     wins < 2 && state.user.loggedIn && !state.user.tombstonePlaced && !state.practiceMode;
@@ -826,7 +888,13 @@ function renderDailySummaryCard(): string {
     <section class="result-card" aria-label="Daily Shootout Result">
       <div class="result-hero">
         <div style="font-size:11px;font-weight:800;color:var(--text-muted);letter-spacing:0.06em;">
-          BOOT HILL DAILY #${String(state.shootout.editionNumber).padStart(3, '0')} ${state.practiceMode ? '(PRACTICE REPLAY)' : ''}
+          BOOT HILL DAILY #${String(state.shootout.editionNumber).padStart(3, '0')} ${
+            state.archiveMode
+              ? '(YESTERDAY ARCHIVE)'
+              : state.practiceMode
+                ? '(PRACTICE REPLAY)'
+                : ''
+          }
         </div>
         <div class="rank-tier">${tier}</div>
         <div style="font-size:12px;color:var(--text-muted);">${wins}/3 Deals Won · ${goldenCuts} Golden Par Cut${goldenCuts === 1 ? '' : 's'}</div>
@@ -855,6 +923,8 @@ function renderDailySummaryCard(): string {
         ${roundRecapRows}
       </div>
 
+      ${survivalFunnelHtml}
+
       ${firstGoldenHtml}
 
       <button type="button" class="primary-btn" data-mode="vs">⚔️ DUEL REAL REDDITORS IN VS ARENA →</button>
@@ -879,8 +949,15 @@ function renderDailySummaryCard(): string {
 
       <div class="cta-grid">
         <button type="button" class="secondary-btn" data-action="copy-receipt">📋 Copy Receipt</button>
-        <button type="button" class="secondary-btn" data-action="practice-replay">🔄 Replay Daily</button>
+        <button type="button" class="secondary-btn" data-action="practice-replay">🔄 Replay #${String(state.shootout.editionNumber).padStart(3, '0')}</button>
       </div>
+      <button type="button" class="secondary-btn" data-action="toggle-yesterday" style="width:100%;">
+        ${
+          state.archiveMode
+            ? '📅 Return to Today’s Live Shootout →'
+            : `📅 Play Yesterday’s Archive Deal (#${String(Math.max(1, state.shootout.editionNumber - 1)).padStart(3, '0')}) — Unranked`
+        }
+      </button>
     </section>
   `;
 }
@@ -1863,6 +1940,50 @@ rootEl.addEventListener('click', (ev) => {
       state.phase = 'playing';
       render();
       break;
+    case 'toggle-yesterday': {
+      clearAnimTimers();
+      state.animPhase = 'idle';
+      state.whatIfMask = null;
+      state.pendingAttack = null;
+      if (!state.archiveMode) {
+        const yDate = shiftDateUtc(state.liveDateUtc, -1);
+        state.archiveMode = true;
+        state.practiceMode = true;
+        state.shootout = buildDailyShootout(yDate);
+        state.roundIndex = 0;
+        state.marked = [];
+        state.completedRounds = [];
+        state.phase = 'playing';
+        journeys.interact('play_yesterday_archive');
+        toast(`Loaded Yesterday's Archive (#${String(state.shootout.editionNumber).padStart(3, '0')})!`);
+      } else {
+        state.archiveMode = false;
+        state.practiceMode = false;
+        state.shootout = buildDailyShootout(state.liveDateUtc);
+        if (state.user.alreadyCompleted && state.user.savedRun) {
+          const sr = state.user.savedRun;
+          state.completedRounds = [0, 1, 2].map((i) =>
+            evaluateRoundPlay(state.shootout.rounds[i]!, maskToIndices(sr.masks[i]!)),
+          );
+          state.phase = 'summary';
+        } else {
+          const guest = loadSavedGuestRun(state.liveDateUtc);
+          if (guest) {
+            state.completedRounds = [0, 1, 2].map((i) =>
+              evaluateRoundPlay(state.shootout.rounds[i]!, maskToIndices(guest.masks[i]!)),
+            );
+            state.phase = 'summary';
+          } else {
+            state.roundIndex = 0;
+            state.marked = [];
+            state.completedRounds = [];
+            state.phase = 'playing';
+          }
+        }
+      }
+      render();
+      break;
+    }
   }
 });
 
@@ -1945,6 +2066,8 @@ async function boot(): Promise<void> {
     rankedRank: null,
     rankedPercentile: null,
     practiceMode: false,
+    archiveMode: false,
+    liveDateUtc: fallbackDate,
     animPhase: 'idle',
     youAnimSubBeat: 'pulled',
     pendingAttack: null,
@@ -1982,6 +2105,7 @@ async function boot(): Promise<void> {
 
     if (stateRes.ok) {
       const payload = (await stateRes.json()) as DailyStateResponse;
+      state.liveDateUtc = payload.dateUtc;
       state.shootout = buildDailyShootout(payload.dateUtc);
       if (payload.subredditName) state.subredditName = payload.subredditName;
       state.community = payload.community;

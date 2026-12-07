@@ -117,11 +117,14 @@ test('solveDeal evaluates all 32 masks and previewRail shifts foe cards accurate
   assert.ok(sol.parScore >= sol.naiveScore);
   assert.equal(sol.tellIndices.length, 1);
 
-  const slots = previewRail(['AS', 'KH', 'QD', 'JC', 'TS', '9H', '8D', '7C'], 2, 3);
+  const slots = previewRail(['AS', 'KH', 'QD', 'JC', 'TS', '9H', '8D', '7C'], 2, 3, [10]);
   assert.deepEqual(
     slots.map((s) => s.owner),
     ['you', 'you', 'foe', 'foe', 'foe', 'deck', 'deck', 'deck'],
   );
+  assert.equal(slots[0]?.stolenFromFoe, true);
+  assert.equal(slots[0]?.isKeySteal, true);
+  assert.equal(slots[2]?.stolenFromFoe, false);
 });
 
 test('buildDailyShootout calibrates 30 consecutive UTC days so Midnight & High Noon require real rail cuts', () => {
