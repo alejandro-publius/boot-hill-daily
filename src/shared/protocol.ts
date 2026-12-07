@@ -58,6 +58,7 @@ export interface CompletedShootoutRecord {
 export interface CommunitySummary {
   totalPlayers: number;
   beatBossCount: number;
+  roundWinCounts?: [number, number, number];
   cowboyPlayers: number;
   wizardPlayers: number;
   cowboyPoints: number;
