@@ -546,7 +546,8 @@ export class BootHillService {
     ctx: RequestContext,
     dateUtc: string,
     text: string,
-  ): Promise<{ ok: boolean; commentId?: string; message?: string }> {
+    userNote?: string,
+  ): Promise<{ ok: boolean; commentId?: string; threadedUnderSticky?: boolean; message?: string }> {
     const safeDate = this.resolveDate(ctx, dateUtc);
     if (!ctx.userId || !ctx.postId) {
       return { ok: false, message: 'Sign in on Reddit to post your receipt.' };
@@ -561,12 +562,30 @@ export class BootHillService {
     }
     await this.store.expire(`user:${ctx.userId}:flags:${safeDate}`, THIRTY_DAYS_SECONDS);
 
-    // Strip any card codes just in case a client tampers with receipt text.
-    const safeText = String(text ?? '')
+    // Strip any card codes just in case a client tampers with receipt or commentary text.
+    const safeReceipt = String(text ?? '')
       .slice(0, 280)
       .replace(/\b[2-9TJQKA][SHDC]\b/g, '🂠');
-    const commentId = await this.reddit.submitUserComment(ctx.postId, safeText);
-    return { ok: Boolean(commentId), commentId: commentId ?? undefined };
+    const cleanNote = String(userNote ?? '')
+      .trim()
+      .slice(0, 140)
+      .replace(/\b[2-9TJQKA][SHDC]\b/g, '🂠');
+
+    // Per Devvit 0.15.7 Commenting Game Scores guide:
+    // - Score-only comments reply under the post's pinned score thread to prevent top-level spam.
+    // - Receipts accompanied by human commentary post top-level to spark discussion.
+    const meta = await this.store.hGetAll(`post:meta:${ctx.postId}`);
+    const stickyId = meta.stickyCommentId || null;
+    const useStickyParent = cleanNote.length === 0 && Boolean(stickyId);
+    const targetId = useStickyParent ? stickyId! : ctx.postId;
+    const finalBody = cleanNote.length > 0 ? `${cleanNote}\n\n${safeReceipt}` : safeReceipt;
+
+    const commentId = await this.reddit.submitUserComment(targetId, finalBody);
+    return {
+      ok: Boolean(commentId),
+      commentId: commentId ?? undefined,
+      threadedUnderSticky: useStickyParent,
+    };
   }
 
   /**
@@ -620,12 +639,15 @@ export class BootHillService {
       await this.store.set(`post:byDate:${dateUtc}`, created.postId);
       await this.store.set(`postUrl:byDate:${dateUtc}`, created.url);
 
-      await this.reddit
+      const stickyId = await this.reddit
         .submitStickyRecapComment(
           created.postId,
-          `**Boot Hill Daily #${ed}** — Today's Round 3 Wanted Boss is **${bossLabel}** (${boss.score} pts).\n\nShare your spoiler-free receipt below and keep the exact winning card indices under wraps!`,
+          `**Boot Hill Daily #${ed}** — Today's Round 3 Wanted Boss is **${bossLabel}** (${boss.score} pts · R3 window: ${shootout.rounds[2].winMaskCount}/32 cuts win).\n\nReply to this pinned comment with score-only receipts, or post top-level with your commentary on today's cut!`,
         )
         .catch(() => null);
+      if (stickyId) {
+        await this.store.hSet(`post:meta:${created.postId}`, { stickyCommentId: stickyId });
+      }
     }
 
     return { postId: created.postId, url: created.url, alreadyPosted: false };

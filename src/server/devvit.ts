@@ -1,6 +1,6 @@
-// Production Devvit 0.15.6 adapters over @devvit/web/server.
+// Production Devvit 0.15.7 adapters over @devvit/web/server.
 import { context, realtime, reddit, redis } from '@devvit/web/server';
-import type { T3 } from '@devvit/web/shared';
+import type { T1, T3 } from '@devvit/web/shared';
 import type { Faction } from '../shared/protocol.ts';
 import type { RedditGateway, RequestContext } from './service.ts';
 import type { KeyValueStore } from './store.ts';
@@ -29,9 +29,9 @@ export const devvitRedditGateway: RedditGateway = {
     return true;
   },
 
-  async submitUserComment(postId: string, text: string): Promise<string | null> {
+  async submitUserComment(targetId: string, text: string): Promise<string | null> {
     const comment = await reddit.submitComment({
-      id: postId as T3,
+      id: targetId as T1 | T3,
       text,
       runAs: 'USER',
     });
