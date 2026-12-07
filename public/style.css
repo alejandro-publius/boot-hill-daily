@@ -1472,6 +1472,149 @@ body.crt-mode::after {
   background: linear-gradient(90deg, #d97706, #ffd678);
 }
 
+/* Inline Reddit Post Fit (512px tall Devvit 'tall' iframe — 0px vertical scroll during active play!) */
+@media (max-height: 580px) {
+  body.play-body {
+    touch-action: pan-y;
+  }
+  .saloon-shell:not(.summary-layout) {
+    height: 100dvh;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    padding: 4px 8px 5px;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .saloon-shell.summary-layout {
+    padding: 5px 8px 8px;
+    gap: 6px;
+  }
+  .topbar {
+    padding: 3px 7px;
+    border-radius: 8px;
+  }
+  .duel-stage {
+    min-height: 46px;
+    padding: 3px 6px;
+    border-radius: 10px;
+  }
+  .duel-stage .fighter-avatar-wrap,
+  .duel-stage .fighter-svg {
+    width: 26px;
+    height: 26px;
+  }
+  .fighter-name {
+    font-size: 9.5px;
+  }
+  .fighter-sub {
+    font-size: 8.5px;
+  }
+  .hearts-row {
+    font-size: 9px;
+  }
+  .zone-box {
+    padding: 4px 7px;
+    border-radius: 10px;
+  }
+  .zone-header {
+    margin-bottom: 3px;
+    font-size: 10.5px;
+  }
+  .zone-box.player-zone .hand-row {
+    margin-top: 8px;
+  }
+  .card-btn.marked {
+    transform: translateY(-5px);
+  }
+  .playing-card {
+    height: 58px;
+    padding: 3px 4px;
+    border-radius: 7px;
+  }
+  .playing-card.foe-size {
+    height: 50px;
+    padding: 2.5px 3.5px;
+  }
+  .playing-card.card-compact {
+    height: 40px;
+    padding: 2px 3px;
+  }
+  .card-corner {
+    font-size: 10.5px;
+  }
+  .playing-card.card-compact .card-corner {
+    font-size: 9.5px;
+  }
+  .playing-card .court-emblem svg {
+    width: 20px;
+    height: 20px;
+  }
+  .playing-card.foe-size .court-emblem svg {
+    width: 17px;
+    height: 17px;
+  }
+  .card-pip {
+    font-size: 15px;
+  }
+  .playing-card.foe-size .card-pip {
+    font-size: 13px;
+  }
+  .playing-card.card-compact .card-pip {
+    font-size: 11px;
+  }
+  .rail-box {
+    padding: 4px 6px 5px;
+    border-radius: 10px;
+  }
+  .rail-header {
+    margin-bottom: 3px;
+    font-size: 9.5px;
+  }
+  .rail-owner-tag {
+    font-size: 7.5px;
+    padding: 0.5px 0;
+  }
+  .action-bar {
+    gap: 3px;
+    margin-top: 3px;
+  }
+  .hint-line {
+    font-size: 10px;
+  }
+  .primary-btn {
+    padding: 7px 10px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+  .verdict-banner {
+    padding: 4px 7px;
+    border-radius: 8px;
+  }
+  .verdict-headline {
+    font-size: 11.5px;
+    margin-bottom: 1px;
+  }
+  .verdict-story {
+    font-size: 9.8px;
+    line-height: 1.2;
+  }
+  .verdict-taunt {
+    display: none;
+  }
+  .whatif-bar {
+    margin-top: 3px;
+    padding-top: 3px;
+    gap: 3px;
+  }
+  .whatif-pill {
+    padding: 1.5px 5px;
+    font-size: 9.5px;
+  }
+  .standoff-banner {
+    height: 62px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0.001ms !important;
@@ -1479,7 +1622,7 @@ body.crt-mode::after {
   }
 }
 
-@media (min-width: 520px) {
+@media (min-width: 520px) and (min-height: 581px) {
   .playing-card {
     height: 104px;
   }
