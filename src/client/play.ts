@@ -51,7 +51,15 @@ import {
   suitGlyph,
 } from './cards.ts';
 import { journeys } from './journeys.ts';
-import { apiUrl, promptRedditLogin, subscribeLiveChannel, toast } from './platform.ts';
+import {
+  apiUrl,
+  isInlineFeedView,
+  onWebViewModeChange,
+  openExpandedGame,
+  promptRedditLogin,
+  subscribeLiveChannel,
+  toast,
+} from './platform.ts';
 import {
   renderDuelStageHtml,
   renderFighterPortraitSvg,
@@ -96,6 +104,7 @@ interface AppState {
   vsLastSummary: SubmitVsDuelResponse | null;
   vsCodeDraft: string;
   vsCommentedCodes: Record<string, boolean>;
+  receiptNoteDraft: string;
 
   crtMode: boolean;
   showHelp: boolean;
@@ -219,7 +228,48 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function isInActiveRound(): boolean {
+  if (state.activeMode === 'daily') return state.phase !== 'summary';
+  if (state.activeMode === 'vs') {
+    return state.vsPhase === 'playing' || state.vsPhase === 'round_reveal';
+  }
+  return false;
+}
+
 function renderTopBar(): string {
+  const inlineNow = isInlineFeedView();
+  const expandBtn = inlineNow
+    ? `<button type="button" class="icon-btn" data-action="expand-view" title="Expand fullscreen" aria-label="Expand fullscreen">⛶</button>`
+    : '';
+
+  // Per Devpost "Focused Gameplay" guidance: remove secondary mode tabs & clutter during active rounds!
+  if (isInActiveRound()) {
+    const leftHtml =
+      state.activeMode === 'vs'
+        ? `
+          <div class="brand-cluster">
+            <button type="button" class="icon-btn" data-action="vs-back-lobby">← Arena</button>
+            <span class="edition-tag">⚔️ #${escapeHtml(state.vsTarget?.code ?? 'VS')}</span>
+          </div>
+        `
+        : `
+          <div class="brand-cluster">
+            <span class="edition-tag">Boot Hill #${String(state.shootout.editionNumber).padStart(3, '0')}</span>
+            <span style="font-size:10.5px;color:var(--text-muted);font-weight:700;">${escapeHtml(state.shootout.rounds[state.roundIndex]!.title)}</span>
+          </div>
+        `;
+    return `
+      <header class="topbar">
+        ${leftHtml}
+        <div class="top-actions">
+          ${expandBtn}
+          <button type="button" class="icon-btn" data-action="toggle-mute" aria-pressed="${sound.isMuted()}" title="Toggle Sound">${sound.isMuted() ? '🔇' : '🔊'}</button>
+          <button type="button" class="icon-btn" data-action="toggle-help" aria-label="How to play">?</button>
+        </div>
+      </header>
+    `;
+  }
+
   const redditorCount = state.vsLobby.gauntlets.filter((g) => !g.isStarter).length;
   const vsBadge = redditorCount > 0 ? ` (${redditorCount})` : '';
   return `
@@ -242,6 +292,7 @@ function renderTopBar(): string {
         >🏅 ${state.vsLobby.profile.rating} RP</button>
       </nav>
       <div class="top-actions">
+        ${expandBtn}
         <button type="button" class="icon-btn" data-action="toggle-crt" aria-pressed="${state.crtMode}" title="Toggle Retro CRT Mode">CRT</button>
         <button type="button" class="icon-btn" data-action="toggle-mute" aria-pressed="${sound.isMuted()}" title="Toggle Sound">${sound.isMuted() ? '🔇' : '🔊'}</button>
         <button type="button" class="icon-btn" data-action="toggle-help" aria-label="How to play">?</button>
@@ -657,7 +708,7 @@ function renderActiveDuelTable(): string {
             ? `STANDOFF DRAW · +${latestResult.score} pts`
             : `RIVAL HITS${atkTag} (${latestResult.foeLabel})`;
       verdictStoryHtml = escapeHtml(latestResult.cutStory);
-      tauntHtml = `<div style="font-size:11px;margin-top:3px;font-style:italic;color:var(--brass);">${escapeHtml(pickShowdownTaunt(latestResult, ctx.isBoss))}</div>`;
+      tauntHtml = `<div class="verdict-taunt" style="font-size:11px;margin-top:3px;font-style:italic;color:var(--brass);">${escapeHtml(pickShowdownTaunt(latestResult, ctx.isBoss))}</div>`;
     }
 
     const yoursLabel =
@@ -704,22 +755,22 @@ function renderActiveDuelTable(): string {
   } else {
     const drawText =
       marked.length === 0
-        ? 'STAND PAT (TOSS 0) — LAUNCH TURN'
-        : `TOSS ${marked.length} & LAUNCH TURN`;
+        ? 'STAND PAT — DEAL'
+        : `TOSS ${marked.length} — STEAL & DEAL`;
     const m = marked.length;
     const k = sol.foeTossCount;
     let hintHtml: string;
     if (m === 0) {
       if (!state.hasTappedCard) {
-        hintHtml = `<p class="hint-line onboarding-cue">👆 Tap 0–5 cards above to steer the rail, then watch both turns clash!</p>`;
+        hintHtml = `<p class="hint-line onboarding-cue">👆 Tap cards to shift the rail, or Stand Pat:</p>`;
       } else {
-        const foeRange = k > 1 ? `#1–#${k}` : k === 1 ? '#1' : '0 cards';
-        hintHtml = `<p class="hint-line">Standing pat: Rival draws ${foeRange}. Tap cards (1–5) to shift the shoe.</p>`;
+        const foeRange = k > 1 ? `#1–#${k}` : k === 1 ? '#1' : '0';
+        hintHtml = `<p class="hint-line">Pat: Rival draws ${foeRange}</p>`;
       }
     } else {
       const youRange = m > 1 ? `#1–#${m}` : '#1';
-      const foeRange = k > 1 ? `#${m + 1}–#${m + k}` : k === 1 ? `#${m + 1}` : 'stands pat';
-      hintHtml = `<p class="hint-line active-shift">Tossing ${m}: You take rail ${youRange} · Rival shifts to ${foeRange}!</p>`;
+      const foeRange = k > 1 ? `#${m + 1}–#${m + k}` : k === 1 ? `#${m + 1}` : 'pat';
+      hintHtml = `<p class="hint-line active-shift">You take ${youRange} · Rival shifts to ${foeRange}</p>`;
     }
     bottomControlsHtml = `
       ${hintHtml}
@@ -732,16 +783,16 @@ function renderActiveDuelTable(): string {
       ? whatIfEval
         ? `What-If: ${escapeHtml(shownFoeLabel)}`
         : escapeHtml(shownFoeLabel)
-      : `${ctx.isBoss && !ctx.isVs ? 'Boss tosses' : 'Tosses'} ${sol.foeTossCount} after you`;
+      : `Draws ${sol.foeTossCount} after you`;
 
-  const handHeaderPrefix = whatIfEval ? 'What-If Hand' : 'Your Hand';
+  const handHeaderPrefix = whatIfEval ? 'What-If' : 'Your Hand';
 
   return `
     ${duelStageHtml}
 
     <section class="zone-box" aria-label="Opponent hand">
       <div class="zone-header">
-        <span class="foe-identity">${ctx.foeAvatarHtml} <span>${escapeHtml(ctx.foeName)} <span style="font-weight:600;color:var(--text-muted)">· ${escapeHtml(ctx.foeSubtitle)}</span></span></span>
+        <span style="font-size:10.5px;font-weight:800;color:var(--text-muted);letter-spacing:0.03em;">RIVAL HAND</span>
         <span class="foe-plan-tag">${foePlanText}</span>
       </div>
       <div class="hand-row">${foeCardsHtml}</div>
@@ -749,7 +800,7 @@ function renderActiveDuelTable(): string {
 
     <section class="rail-box" aria-label="Saloon Draw Rail">
       <div class="rail-header">
-        <span class="rail-title">SALOON SHOE — NEXT 8 CARDS IN ORDER</span>
+        <span class="rail-title">DRAW RAIL</span>
         <span class="rail-legend" aria-live="polite">
           <span class="leg-you">🤠 You (${youTossCount})</span>
           <span class="leg-foe">🧙 Rival (${sol.foeTossCount})</span>
@@ -761,7 +812,7 @@ function renderActiveDuelTable(): string {
     <section class="zone-box player-zone" aria-label="Your hand">
       <div class="zone-header">
         <strong>${handHeaderPrefix}: ${escapeHtml(shownYouLabel)}</strong>
-        <span style="font-size:11px;color:var(--text-muted)">Par ${ctx.parScore} · ${ctx.winMaskCount}/32 cuts win</span>
+        <span style="font-size:10.5px;color:var(--text-muted)">Par ${ctx.parScore} · ${ctx.winMaskCount}/32 win</span>
       </div>
       <div class="hand-row">${youHandHtml}</div>
       <div class="action-bar">${bottomControlsHtml}</div>
@@ -867,11 +918,32 @@ function renderDailySummaryCard(): string {
     `
     : '';
 
+  const hasNote = state.receiptNoteDraft.trim().length > 0;
   const authOrCommentBtn = !state.user.loggedIn
     ? `<button type="button" class="primary-btn" data-action="login-prompt">🔑 LOG IN TO SAVE STREAK & BOUNTY RP</button>`
     : `
+      ${
+        state.user.commentPosted
+          ? ''
+          : `<input
+              id="receipt-note-input"
+              class="code-input"
+              style="text-transform:none;font-family:var(--font-ui);font-weight:600;font-size:11.5px;"
+              type="text"
+              maxlength="120"
+              placeholder="Add your take on today's cut (optional)..."
+              aria-label="Optional comment to include with your score receipt"
+              value="${escapeHtml(state.receiptNoteDraft)}"
+            >`
+      }
       <button type="button" class="primary-btn" data-action="post-receipt" ${state.user.commentPosted || state.busyAction === 'receipt' ? 'disabled' : ''}>
-        ${state.user.commentPosted ? '✓ RECEIPT POSTED TO THREAD' : '💬 POST SPOILER-FREE RECEIPT'}
+        ${
+          state.user.commentPosted
+            ? '✓ RECEIPT POSTED TO COMMENTS'
+            : hasNote
+              ? '💬 POST COMMENT + RECEIPT'
+              : '💬 POST SCORE TO PINNED THREAD'
+        }
       </button>
     `;
 
@@ -1277,6 +1349,23 @@ function render(): void {
       if (ev.key === 'Enter') {
         ev.preventDefault();
         void handleLookupCodeAndDuel();
+      }
+    });
+  }
+
+  const noteInput = document.getElementById('receipt-note-input') as HTMLInputElement | null;
+  if (noteInput) {
+    noteInput.addEventListener('input', () => {
+      const prevHad = state.receiptNoteDraft.trim().length > 0;
+      state.receiptNoteDraft = noteInput.value;
+      const nextHas = state.receiptNoteDraft.trim().length > 0;
+      if (prevHad !== nextHas) {
+        const btn = rootEl.querySelector<HTMLButtonElement>('[data-action="post-receipt"]');
+        if (btn) {
+          btn.textContent = nextHas
+            ? '💬 POST COMMENT + RECEIPT'
+            : '💬 POST SCORE TO PINNED THREAD';
+        }
       }
     });
   }
@@ -1709,12 +1798,24 @@ async function handlePostReceipt(): Promise<void> {
     const res = await fetch(apiUrl('/api/comment-receipt'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dateUtc: state.shootout.dateUtc, text: receipt }),
+      body: JSON.stringify({
+        dateUtc: state.shootout.dateUtc,
+        text: receipt,
+        userNote: state.receiptNoteDraft,
+      }),
     });
-    const payload = (await res.json()) as { ok?: boolean; message?: string };
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      threadedUnderSticky?: boolean;
+      message?: string;
+    };
     if (payload.ok) {
       state.user.commentPosted = true;
-      toast('Bounty receipt posted to the thread!');
+      toast(
+        payload.threadedUnderSticky
+          ? 'Score posted under today’s pinned score thread!'
+          : 'Comment + receipt posted to the thread!',
+      );
     } else {
       toast(payload.message ?? 'Could not post comment right now.');
     }
@@ -1890,6 +1991,12 @@ rootEl.addEventListener('click', (ev) => {
       state.vsPhase = 'lobby';
       void refreshVsLobby();
       render();
+      break;
+    case 'expand-view':
+      openExpandedGame(
+        ev,
+        `Boot Hill Daily #${String(state.shootout.editionNumber).padStart(3, '0')}`,
+      );
       break;
     case 'toggle-crt':
       state.crtMode = !state.crtMode;
@@ -2085,6 +2192,7 @@ async function boot(): Promise<void> {
     vsLastSummary: null,
     vsCodeDraft: '',
     vsCommentedCodes: {},
+    receiptNoteDraft: '',
     crtMode: false,
     showHelp: false,
     busyAction: null,
@@ -2153,6 +2261,7 @@ async function boot(): Promise<void> {
     // Static/offline mode works out of the box
   }
 
+  onWebViewModeChange(() => render());
   render();
   journeys.ready();
   void indicesToMask;
