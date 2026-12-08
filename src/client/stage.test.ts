@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveShowdownAttack } from '../shared/duel.ts';
+import { ARCHETYPES, resolveShowdownAttack } from '../shared/duel.ts';
 import { renderDuelStageHtml, renderFighterPortraitSvg, renderHeartsHtml } from './stage.ts';
 
-test('Duel Stage renders pure SVG Cowboy/Wizard fighters, Hearts, and signature attack VFX without external URLs', () => {
-  const cowboySvg = renderFighterPortraitSvg('cowboy', 'star', false);
-  const wizardSvg = renderFighterPortraitSvg('wizard', 'rune', true);
-  assert.match(cowboySvg, /fighter-svg/);
-  assert.match(wizardSvg, /scale\(-1,1\)/);
-  assert.equal(/https?:\/\//.test(cowboySvg + wizardSvg), false);
+test('Duel Stage renders pure SVG 16-bit pixel Cowboy/Wizard fighters, segmented HP bars, 45-degree weapon diamonds, and attack VFX without external URLs', () => {
+  for (const arch of ARCHETYPES) {
+    const svg = renderFighterPortraitSvg(arch.faction, arch.crest, arch.faction === 'wizard');
+    assert.match(svg, /fighter-svg pixel-sprite/);
+    assert.match(svg, /shape-rendering="crispEdges"/);
+    assert.equal(/https?:\/\//.test(svg), false);
+  }
 
-  const hearts = renderHeartsHtml(2, 2);
+  const wizardSvg = renderFighterPortraitSvg('wizard', 'rune', true);
+  assert.match(wizardSvg, /scale\(-1,1\)/);
+
+  const hearts = renderHeartsHtml(2, 2, 'foe');
   assert.match(hearts, /heart-shatter/);
+  assert.match(hearts, /hp-seg/);
 
   const atk = resolveShowdownAttack('cowboy', 6, true);
   const stage = renderDuelStageHtml({
@@ -30,10 +35,15 @@ test('Duel Stage renders pure SVG Cowboy/Wizard fighters, Hearts, and signature 
     activeAttack: atk,
     clashWinner: 'you',
     statusBanner: atk.name,
+    previewTier: 3,
+    hasStealActive: true,
   });
 
+  assert.match(stage, /canyon-arena/);
   assert.match(stage, /stage-shake/);
   assert.match(stage, /vfx-barrage/);
+  assert.match(stage, /class-diamond/);
+  assert.match(stage, /light-pillar/);
   assert.match(stage, /Golden Gatling Sweep!/);
   assert.equal(/https?:\/\//.test(stage), false);
 });

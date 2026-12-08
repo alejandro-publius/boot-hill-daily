@@ -200,6 +200,19 @@ export function previewRail(
   const m = Math.max(0, Math.min(HAND_SIZE, youTossCount));
   const k = Math.max(0, Math.min(HAND_SIZE, foeTossCount));
   const rankSet = highlightRanks ? new Set(highlightRanks) : null;
+
+  // Detect natural pairs sitting inside the rival's initial draw window or player's draw window
+  const windowLen = Math.max(m, k);
+  const windowCounts = new Map<number, number>();
+  for (let i = 0; i < Math.min(windowLen, railCards.length); i++) {
+    const r = rankValue(railCards[i]!);
+    windowCounts.set(r, (windowCounts.get(r) ?? 0) + 1);
+  }
+  const railPairRanks = new Set<number>();
+  for (const [r, count] of windowCounts) {
+    if (count >= 2) railPairRanks.add(r);
+  }
+
   return railCards.map((card, index) => {
     let owner: RailOwner = 'deck';
     if (index < m) owner = 'you';
@@ -207,7 +220,8 @@ export function previewRail(
     const stolenFromFoe = index < m && index < k;
     const rv = rankValue(card);
     const isKeySteal =
-      stolenFromFoe && (rv >= 11 || (rankSet !== null && rankSet.has(rv)));
+      stolenFromFoe &&
+      (rv >= 11 || railPairRanks.has(rv) || (rankSet !== null && rankSet.has(rv)));
     return { index, card, owner, stolenFromFoe, isKeySteal };
   });
 }
