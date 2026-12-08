@@ -493,6 +493,42 @@ function renderActiveDuelTable(): string {
       ? latestResult.youLabel
       : evaluateHand(sol.youInitial).label;
 
+  // 8-Card Saloon Draw Rail (computed early so the Desert Canyon Stage telegraphs ⚡ STEAL & weapon tier live!)
+  const youTossCount = revealed || animating ? shownYouIndices.length : marked.length;
+  const markedLookup = new Set(marked);
+  const highlightRanks = [
+    ...sol.youInitial.filter((_, idx) => !markedLookup.has(idx)).map(rankValue),
+    ...sol.tellIndices.map((idx) => rankValue(sol.foeInitial[idx]!)),
+  ];
+  const railSlots = previewRail(
+    sol.railCards,
+    youTossCount,
+    sol.foeTossCount,
+    !revealed && !animating ? highlightRanks : undefined,
+  );
+  const stealCount =
+    !revealed && !animating ? railSlots.filter((s) => Boolean(s.isKeySteal)).length : 0;
+
+  // Compute live previewed hand & weapon tier from visible rail cards (100% deterministic, zero hidden RNG)
+  const sortedMarked = [...marked].sort((a, b) => a - b);
+  const livePreviewCards =
+    revealed && latestResult
+      ? shownYouCards
+      : sol.youInitial.map((card, idx) => {
+          const tossOrder = sortedMarked.indexOf(idx);
+          return tossOrder >= 0 && sol.railCards[tossOrder]
+            ? sol.railCards[tossOrder]!
+            : card;
+        });
+  const livePreviewEval = evaluateHand(livePreviewCards);
+  const livePreviewMask = sortedMarked.reduce((acc, idx) => acc | (1 << idx), 0);
+  const isPreviewPar = !revealed && !animating && sol.evaluations[livePreviewMask]?.score === sol.parScore;
+  const livePreviewAtk = resolveShowdownAttack(
+    youArch.faction,
+    livePreviewEval.category,
+    isPreviewPar,
+  );
+
   // Duel Stage banner text & clash state
   let stageBanner: string;
   if (state.animPhase === 'you_draw') {
@@ -514,10 +550,14 @@ function renderActiveDuelTable(): string {
         : latestResult.winner === 'draw'
           ? `R${ctx.roundNumber} Tie (+${latestResult.score})`
           : `R${ctx.roundNumber} Lost (+${latestResult.score})`;
+  } else if (stealCount > 0) {
+    stageBanner = `⚡ STEAL ×${stealCount} · ${livePreviewAtk.name.replace(/!$/, '')}`;
+  } else if (marked.length > 0) {
+    stageBanner = `Cut ${marked.length} → ${livePreviewAtk.name.replace(/!$/, '')}`;
   } else {
     stageBanner = ctx.isVs
-      ? `#${state.vsTarget?.code ?? 'VS'} · Turn 1`
-      : `#${String(state.shootout.editionNumber).padStart(3, '0')} · Turn 1`;
+      ? `Wave ${ctx.roundNumber}/3 · #${state.vsTarget?.code ?? 'VS'}`
+      : `Wave ${ctx.roundNumber}/3 · #${String(state.shootout.editionNumber).padStart(3, '0')}`;
   }
 
   const clashSide: 'you' | 'foe' | 'draw' | null =
@@ -545,6 +585,8 @@ function renderActiveDuelTable(): string {
     activeAttack: state.pendingAttack,
     clashWinner: clashSide,
     statusBanner: stageBanner,
+    previewTier: livePreviewAtk.tier,
+    hasStealActive: stealCount > 0 || isPreviewPar,
   });
 
   // Opponent Hand Cards
@@ -587,19 +629,6 @@ function renderActiveDuelTable(): string {
     })
     .join('');
 
-  // 8-Card Saloon Draw Rail (pulses active slots during Turn 1 / Turn 2 + ⚡ STEAL badges!)
-  const youTossCount = revealed || animating ? shownYouIndices.length : marked.length;
-  const markedLookup = new Set(marked);
-  const highlightRanks = [
-    ...sol.youInitial.filter((_, idx) => !markedLookup.has(idx)).map(rankValue),
-    ...sol.tellIndices.map((idx) => rankValue(sol.foeInitial[idx]!)),
-  ];
-  const railSlots = previewRail(
-    sol.railCards,
-    youTossCount,
-    sol.foeTossCount,
-    !revealed && !animating ? highlightRanks : undefined,
-  );
   const railHtml = railSlots
     .map((slot) => {
       const showSteal = !revealed && !animating && Boolean(slot.isKeySteal);
