@@ -82,6 +82,7 @@ interface AppState {
   phase: 'playing' | 'round_reveal' | 'summary';
   completedRounds: RoundPlayResult[];
   claimedFirstGolden: boolean;
+  newlyDiscoveredRounds: number[];
   rankedRank: number | null;
   rankedPercentile: number | null;
   practiceMode: boolean;
@@ -791,7 +792,7 @@ function renderActiveDuelTable(): string {
     let hintHtml: string;
     if (m === 0) {
       if (!state.hasTappedCard) {
-        hintHtml = `<p class="hint-line onboarding-cue">👆 Tap cards to shift the rail, or Stand Pat:</p>`;
+        hintHtml = `<p class="hint-line onboarding-cue">🎯 <strong>Goal:</strong> Beat Rival’s hand — toss cards to draw first &amp; ⚡ STEAL theirs</p>`;
       } else {
         const foeRange = k > 1 ? `#1–#${k}` : k === 1 ? '#1' : '0';
         hintHtml = `<p class="hint-line">Pat: Rival draws ${foeRange}</p>`;
@@ -931,6 +932,72 @@ function renderDailySummaryCard(): string {
     </div>
   `;
 
+  const trailRows: string[] = [];
+  let totalWaysPossible = 0;
+  let totalWaysFound = 0;
+  for (let rIdx = 0; rIdx < 3; rIdx++) {
+    const spec = state.shootout.rounds[rIdx]!;
+    const rRes = state.completedRounds[rIdx];
+    const ledger = state.community.cutLedger?.[rIdx] ?? { counts: {}, discoverers: {} };
+    const foundMasks = new Set(Object.keys(ledger.discoverers));
+    if (rRes && rRes.winner === 'cowboy') {
+      foundMasks.add(String(rRes.mask));
+    }
+    const foundCount = Math.min(spec.winMaskCount, foundMasks.size);
+    totalWaysPossible += spec.winMaskCount;
+    totalWaysFound += foundCount;
+
+    const rLabel = rIdx === 2 ? 'R3 Boss' : `R${rIdx + 1} ${spec.title}`;
+    if (rRes && rRes.winner === 'cowboy') {
+      const mKey = String(rRes.mask);
+      const totalRoundWins = Math.max(
+        1,
+        Object.values(ledger.counts).reduce((a, b) => a + b, 0) || 1,
+      );
+      const myMaskCount = Math.max(1, ledger.counts[mKey] ?? 1);
+      const rarityPct = Math.max(1, Math.min(100, Math.round((myMaskCount / totalRoundWins) * 100)));
+      const pioneer = ledger.discoverers[mKey];
+      const isMePioneer =
+        state.newlyDiscoveredRounds.includes(rIdx + 1) ||
+        (Boolean(pioneer) && pioneer === state.user.username);
+      const pioneerTag = isMePioneer
+        ? `<strong style="color:var(--win-green)">★ 1st found by you!</strong>`
+        : pioneer
+          ? `1st by <strong>u/${escapeHtml(pioneer)}</strong>`
+          : `Uncharted cut`;
+      const rarityTag =
+        myMaskCount === 1 && totalRoundWins > 1
+          ? `<span style="color:var(--win-green);font-weight:800;">💎 Unique (1/${totalRoundWins})</span>`
+          : rarityPct <= 35 && totalRoundWins >= 3
+            ? `<span style="color:var(--brass-bright);font-weight:800;">💎 Rare (${rarityPct}%)</span>`
+            : `<span style="color:var(--text-muted);">${rarityPct}% of wins</span>`;
+      trailRows.push(`
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;">
+          <span><strong>${escapeHtml(rLabel)}</strong> (${foundCount}/${spec.winMaskCount} ways): ${pioneerTag}</span>
+          ${rarityTag}
+        </div>
+      `);
+    } else {
+      trailRows.push(`
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;color:var(--text-muted);">
+          <span><strong>${escapeHtml(rLabel)}:</strong> ${foundCount}/${spec.winMaskCount} winning cuts found by Reddit</span>
+          <span>Tap Replay to hunt</span>
+        </div>
+      `);
+    }
+  }
+
+  const trailblazerHtml = `
+    <div class="survival-box" aria-label="Winning Cuts Discovered and Rarity">
+      <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;color:var(--win-green);letter-spacing:0.04em;">
+        <span>🗺️ WINNING CUTS DISCOVERED &amp; RARITY</span>
+        <span style="color:var(--text-muted)">${totalWaysFound}/${totalWaysPossible} Ways Found</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:3px;">
+        ${trailRows.join('')}
+      </div>
+    </div>
+  `;
   const lostAny =
     wins < 2 && state.user.loggedIn && !state.user.tombstonePlaced && !state.practiceMode;
   const tombstonePickerHtml = lostAny
@@ -1025,6 +1092,8 @@ function renderDailySummaryCard(): string {
       </div>
 
       ${survivalFunnelHtml}
+
+      ${trailblazerHtml}
 
       ${firstGoldenHtml}
 
@@ -1436,6 +1505,7 @@ async function syncDailySubmissionToServer(): Promise<void> {
     state.community = data.community;
     state.user = data.user;
     state.claimedFirstGolden = data.claimedFirstGolden;
+    state.newlyDiscoveredRounds = data.newlyDiscoveredRounds ?? [];
     state.rankedRank = data.record.rank;
     state.rankedPercentile = data.record.percentile;
     render();
@@ -2199,6 +2269,7 @@ async function boot(): Promise<void> {
     phase: 'playing',
     completedRounds: [],
     claimedFirstGolden: false,
+    newlyDiscoveredRounds: [],
     rankedRank: null,
     rankedPercentile: null,
     practiceMode: false,

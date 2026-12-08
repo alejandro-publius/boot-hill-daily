@@ -53,4 +53,4 @@ npm run playtest  # Live playtest in your <200-member Public test subreddit
 npm run upload    # Upload private version to developers.reddit.com (do NOT run publish during judging)
 ```
 
-See [docs/SUBMISSION-CHECKLIST.md](docs/SUBMISSION-CHECKLIST.md) for the `<0:52` demo video storyboard and Devpost checklist, and [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the PR architecture.
+See [PROOF.md](PROOF.md) for port lineage & signed-out verification proof, [docs/SUBMISSION-CHECKLIST.md](docs/SUBMISSION-CHECKLIST.md) for the `<0:52` demo video storyboard and Devpost checklist, and [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) for the PR architecture.
