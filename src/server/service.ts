@@ -33,6 +33,7 @@ import {
   type FirstCutHonor,
   type GhostBossInfo,
   type LeaderboardRow,
+  type RoundCutLedger,
   type PlaceTombstoneRequest,
   type SubmitShootoutRequest,
   type SubmitShootoutResponse,
@@ -120,15 +121,33 @@ export class BootHillService {
   }
 
   async getCommunitySummary(dateUtc: string): Promise<CommunitySummary> {
-    const [warHash, totalPlayers, topEntries, boss, firstGoldenRaw, tombsRaw] =
-      await Promise.all([
-        this.store.hGetAll(`war:daily:${dateUtc}`),
-        this.store.zCard(`lb:daily:${dateUtc}`),
-        this.store.zRange(`lb:daily:${dateUtc}`, 0, 2, { by: 'rank', reverse: true }),
-        this.getBossForDate(dateUtc),
-        this.store.hGet(`lines:daily:${dateUtc}`, 'first_golden'),
-        this.store.get(`tombs:daily:${dateUtc}`),
-      ]);
+    const [
+      warHash,
+      totalPlayers,
+      topEntries,
+      boss,
+      firstGoldenRaw,
+      tombsRaw,
+      c0,
+      c1,
+      c2,
+      f0,
+      f1,
+      f2,
+    ] = await Promise.all([
+      this.store.hGetAll(`war:daily:${dateUtc}`),
+      this.store.zCard(`lb:daily:${dateUtc}`),
+      this.store.zRange(`lb:daily:${dateUtc}`, 0, 2, { by: 'rank', reverse: true }),
+      this.getBossForDate(dateUtc),
+      this.store.hGet(`lines:daily:${dateUtc}`, 'first_golden'),
+      this.store.get(`tombs:daily:${dateUtc}`),
+      this.store.hGetAll(`cuts:counts:${dateUtc}:r0`),
+      this.store.hGetAll(`cuts:counts:${dateUtc}:r1`),
+      this.store.hGetAll(`cuts:counts:${dateUtc}:r2`),
+      this.store.hGetAll(`cuts:first:${dateUtc}:r0`),
+      this.store.hGetAll(`cuts:first:${dateUtc}:r1`),
+      this.store.hGetAll(`cuts:first:${dateUtc}:r2`),
+    ]);
 
     const top3: LeaderboardRow[] = [];
     for (let i = 0; i < topEntries.length; i++) {
@@ -178,6 +197,18 @@ export class BootHillService {
       }
     }
 
+    const toLedger = (
+      rawCounts: Record<string, string>,
+      rawFirst: Record<string, string>,
+    ): RoundCutLedger => {
+      const counts: Record<string, number> = {};
+      for (const [k, v] of Object.entries(rawCounts)) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) counts[k] = n;
+      }
+      return { counts, discoverers: { ...rawFirst } };
+    };
+
     const beatBossCount = Number(warHash.beat_boss ?? '0');
     return {
       totalPlayers,
@@ -187,6 +218,7 @@ export class BootHillService {
         Number(warHash.r2_wins ?? '0'),
         beatBossCount,
       ],
+      cutLedger: [toLedger(c0, f0), toLedger(c1, f1), toLedger(c2, f2)],
       cowboyPlayers: Number(warHash.cowboy_players ?? '0'),
       wizardPlayers: Number(warHash.wizard_players ?? '0'),
       cowboyPoints: 500 + Number(warHash.cowboy_pts ?? '0'),
@@ -401,6 +433,23 @@ export class BootHillService {
       await this.store.hIncrBy(`war:daily:${dateUtc}`, 'beat_boss', 1);
     }
 
+    // Track winning-cut rarity & atomic hSetNX First-Discoverer credit per round (Foefall + UNTRODDEN social trailblazer benchmark)
+    const newlyDiscoveredRounds: number[] = [];
+    for (let rIdx = 0; rIdx < 3; rIdx++) {
+      if (rounds[rIdx]!.winner === 'cowboy') {
+        const maskKey = String(cleanMasks[rIdx]);
+        await this.store.hIncrBy(`cuts:counts:${dateUtc}:r${rIdx}`, maskKey, 1);
+        const firstDiscoverer = await this.store.hSetNX(
+          `cuts:first:${dateUtc}:r${rIdx}`,
+          maskKey,
+          ctx.username,
+        );
+        if (firstDiscoverer === 1) {
+          newlyDiscoveredRounds.push(rIdx + 1);
+        }
+      }
+    }
+
     // Atomic hSetNX stamp for the FIRST Outlaw to achieve a Golden Cut on Boss Round or 3/3 sweep!
     let claimedFirstGolden = false;
     if (goldenCuts >= 2 || rounds[2].isGoldenCut) {
@@ -477,6 +526,7 @@ export class BootHillService {
       record,
       rounds,
       claimedFirstGolden,
+      newlyDiscoveredRounds,
       flairApplied,
       community,
       user,

@@ -76,6 +76,7 @@ test('BootHillService replays moves server-side, stamps First Outlaw via hSetNX,
   assert.equal(res1.record.goldenCuts, 3);
   assert.equal(res1.record.rank, 1);
   assert.equal(res1.claimedFirstGolden, true);
+  assert.deepEqual(res1.newlyDiscoveredRounds, [1, 2, 3]);
   assert.equal(res1.user.streak, 1);
   assert.match(flairs[0]!, /alice_gunslinger:🤠 Cowboy · 🔥 1d/);
 
@@ -103,7 +104,34 @@ test('BootHillService replays moves server-side, stamps First Outlaw via hSetNX,
     { dateUtc: day1, faction: 'wizard', masks: goldenMasks },
   );
   assert.equal(res2.claimedFirstGolden, false);
+  assert.deepEqual(res2.newlyDiscoveredRounds, []);
   assert.equal(res2.community.totalPlayers, 2);
+  assert.equal(res2.community.cutLedger?.[0]?.counts[String(goldenMasks[0])], 2);
+  assert.equal(
+    res2.community.cutLedger?.[0]?.discoverers[String(goldenMasks[0])],
+    'alice_gunslinger',
+  );
+
+  // Player 3 clears Round 1 with an alternate valid winning cut and earns First-Discoverer credit on R1!
+  const r1Sol = solveDeal(shootout1.rounds[0].seed, shootout1.rounds[0].tellCount);
+  const altR1 = r1Sol.evaluations.find(
+    (ev) => ev.winner === 'cowboy' && ev.mask !== goldenMasks[0],
+  );
+  assert.ok(altR1, 'Deal 1 should have an alternate winning cut');
+  const res3 = await service.submitShootout(
+    {
+      userId: 't2_carol',
+      username: 'carol_scout',
+      postId: 't3_1',
+      subredditName: 'boot_hill_daily_dev',
+    },
+    { dateUtc: day1, faction: 'cowboy', masks: [altR1.mask, goldenMasks[1], goldenMasks[2]] },
+  );
+  assert.deepEqual(res3.newlyDiscoveredRounds, [1]);
+  assert.equal(
+    res3.community.cutLedger?.[0]?.discoverers[String(altR1.mask)],
+    'carol_scout',
+  );
 
   // Tombstone placement + sanitization on receipt comments
   const tomb = await service.placeTombstone(

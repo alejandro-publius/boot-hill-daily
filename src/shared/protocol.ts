@@ -42,6 +42,13 @@ export interface FirstCutHonor {
   score: number;
 }
 
+export interface RoundCutLedger {
+  /** Map of winning discard mask ("0".."31") -> solver count today */
+  counts: Record<string, number>;
+  /** Map of winning discard mask ("0".."31") -> username of the first Redditor to win with it */
+  discoverers: Record<string, string>;
+}
+
 export interface CompletedShootoutRecord {
   dateUtc: string;
   faction: Faction;
@@ -59,6 +66,7 @@ export interface CommunitySummary {
   totalPlayers: number;
   beatBossCount: number;
   roundWinCounts?: [number, number, number];
+  cutLedger?: [RoundCutLedger, RoundCutLedger, RoundCutLedger];
   cowboyPlayers: number;
   wizardPlayers: number;
   cowboyPoints: number;
@@ -106,6 +114,7 @@ export interface SubmitShootoutResponse {
   record: CompletedShootoutRecord;
   rounds: [RoundPlayResult, RoundPlayResult, RoundPlayResult];
   claimedFirstGolden: boolean;
+  newlyDiscoveredRounds?: number[];
   flairApplied: boolean;
   community: CommunitySummary;
   user: UserSessionState;
